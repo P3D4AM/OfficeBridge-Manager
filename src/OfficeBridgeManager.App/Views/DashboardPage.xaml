@@ -1,0 +1,100 @@
+<Page x:Class="OfficeBridgeManager.App.Views.DashboardPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:vm="clr-namespace:OfficeBridgeManager.App.ViewModels"
+      Title="داشبورد"
+      FlowDirection="RightToLeft">
+    <Page.Resources>
+        <DataTemplate x:Key="StatusCardTemplate" DataType="{x:Type vm:StatusCardViewModel}">
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="10" Height="10" VerticalAlignment="Center">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{DynamicResource Brush.TextSecondary}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding State}" Value="Passed">
+                                            <Setter Property="Fill" Value="{DynamicResource Brush.Success}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Warning">
+                                            <Setter Property="Fill" Value="{DynamicResource Brush.Warning}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Failed">
+                                            <Setter Property="Fill" Value="{DynamicResource Brush.Error}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Running">
+                                            <Setter Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource Text.SubHeading}"
+                                   Margin="8,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding StateText}" Style="{StaticResource Text.Secondary}"
+                                   Margin="0,0,8,0" HorizontalAlignment="Right" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Text.Secondary}"
+                               Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding Hint}" Style="{StaticResource Text.Secondary}"
+                               Foreground="{DynamicResource Brush.Warning}"
+                               Margin="0,4,0,0" TextWrapping="Wrap"
+                               Visibility="{Binding Hint, Converter={StaticResource NonEmptyToVisible}, FallbackValue=Collapsed}" />
+                    <TextBlock Text="{Binding LastCheckedText, StringFormat=آخرین بررسی: {0}}"
+                               Style="{StaticResource Text.Secondary}" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header + primary actions -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="وضعیت لحظه‌ای ارتباط دفتر" Style="{StaticResource Text.Heading}" />
+            <WrapPanel Margin="0,12,0,0">
+                <Button Content="بررسی سلامت کل سیستم" Style="{StaticResource Btn.Primary}"
+                        Command="{Binding CheckHealthCommand}" Margin="0,0,8,8" />
+                <Button Content="راه‌اندازی ارتباط" Style="{StaticResource Btn.Success}"
+                        Command="{Binding StartLinkCommand}" Margin="0,0,8,8" />
+                <Button Content="توقف ارتباط" Style="{StaticResource Btn.Secondary}"
+                        Command="{Binding StopLinkCommand}" Margin="0,0,8,8" />
+                <Button Content="راه‌اندازی مجدد" Style="{StaticResource Btn.Secondary}"
+                        Command="{Binding RestartLinkCommand}" Margin="0,0,8,8" />
+                <Button Content="مشاهده گزارش عملیات" Style="{StaticResource Btn.Secondary}"
+                        Command="{Binding OpenReportsCommand}" Margin="0,0,0,8" />
+            </WrapPanel>
+        </StackPanel>
+
+        <!-- Busy -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,12"
+                    Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisible}}">
+            <TextBlock Text="{Binding BusyText}" Style="{StaticResource Text.Secondary}" />
+            <ProgressBar Style="{StaticResource Prog.Indeterminate}" Margin="0,6,0,0" />
+        </StackPanel>
+
+        <!-- Banner -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12"
+                Visibility="{Binding HasBanner, Converter={StaticResource BoolToVisible}}">
+            <TextBlock Text="{Binding BannerText}" Style="{StaticResource Text.Body}" />
+        </Border>
+
+        <!-- Status cards -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Cards}"
+                          ItemTemplate="{StaticResource StatusCardTemplate}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="2" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</Page>

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>OfficeBridgeManager.Core</RootNamespace>
+    <AssemblyName>OfficeBridgeManager.Core</AssemblyName>
+    <Description>Domain models, service contracts, business logic and Xray configuration generation for OfficeBridge Manager.</Description>
+  </PropertyGroup>
+
+</Project>

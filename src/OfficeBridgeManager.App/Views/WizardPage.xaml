@@ -1,0 +1,159 @@
+<Page x:Class="OfficeBridgeManager.App.Views.WizardPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:vm="clr-namespace:OfficeBridgeManager.App.ViewModels"
+      Title="راه‌اندازی اولیه"
+      FlowDirection="RightToLeft">
+    <Page.Resources>
+        <DataTemplate x:Key="StepTemplate" DataType="{x:Type vm:WizardStepViewModel}">
+            <StackPanel Margin="4,4,4,8">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="10" Height="10" VerticalAlignment="Center">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="{DynamicResource Brush.TextSecondary}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Status}" Value="Running">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Status}" Value="Success">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Success}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Status}" Value="Warning">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Warning}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Status}" Value="Failed">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Error}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Status}" Value="AwaitingUser">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Warning}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource Text.Body}" Margin="8,0,0,0" />
+                </StackPanel>
+                <TextBlock Text="{Binding Message}" Style="{StaticResource Text.Secondary}"
+                           Margin="18,4,0,0" TextWrapping="Wrap"
+                           Visibility="{Binding Message, Converter={StaticResource NonEmptyToVisible}}" />
+            </StackPanel>
+        </DataTemplate>
+    </Page.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="330" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Steps list -->
+        <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,12,0">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="مراحل راه‌اندازی"
+                           Style="{StaticResource Text.SubHeading}" Margin="0,0,0,10" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" />
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Main area -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                <TextBlock Text="ویزارد راه‌اندازی اولیه" Style="{StaticResource Text.Heading}" />
+                <TextBlock Style="{StaticResource Text.Secondary}" Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="برای راه‌اندازی ارتباط دفتر، ۱۸ مرحله به‌ترتیب اجرا می‌شود. اطلاعات VPS را از صفحه تنظیمات تکمیل کنید و سپس شروع کنید." />
+                <WrapPanel Margin="0,12,0,0">
+                    <Button Content="شروع راه‌اندازی" Style="{StaticResource Btn.Primary}"
+                            Command="{Binding RunCommand}" Margin="0,0,8,8"
+                            IsEnabled="{Binding CanRun}" />
+                    <Button Content="لغو" Style="{StaticResource Btn.Danger}"
+                            Command="{Binding CancelCommand}" Margin="0,0,8,8"
+                            Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisible}}" />
+                </WrapPanel>
+                <ProgressBar Style="{StaticResource Prog.Indeterminate}" Margin="0,8,0,0"
+                             Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisible}}" />
+            </StackPanel>
+
+            <!-- Host key confirmation panel -->
+            <Border Grid.Row="1" Style="{StaticResource Card}"
+                    Visibility="{Binding PendingHostKey, Converter={StaticResource NullToVisible}}">
+                <StackPanel>
+                    <TextBlock Text="تأیید اثر انگشت کلید میزبان VPS"
+                               Style="{StaticResource Text.SubHeading}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Text.Body}" TextWrapping="Wrap">
+                        <Run Text="الگوریتم: " /><Run Text="{Binding PendingHostKey.KeyAlgorithm, Mode=OneWay}" />
+                        <Run Text=" — طول: " /><Run Text="{Binding PendingHostKey.KeyLengthBits, Mode=OneWay}" /><Run Text=" بیت" />
+                    </TextBlock>
+                    <TextBlock Style="{StaticResource Text.Body}" Margin="0,4,0,0" TextWrapping="Wrap">
+                        <Run Text="SHA256: " /><Run Text="{Binding PendingHostKey.Sha256Base64, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Style="{StaticResource Text.Secondary}" Margin="0,8,0,0" TextWrapping="Wrap"
+                               Text="این مقدار را با مقدار معتبر سرور مقایسه کنید؛ پذیرش یعنی این کلید تا اطلاع بعدی ذخیره و مورد اعتماد است." />
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button Content="تأیید و ذخیره" Style="{StaticResource Btn.Success}"
+                                Command="{Binding AcceptHostKeyCommand}" Margin="0,0,8,0" />
+                        <Button Content="رد و قطع اتصال" Style="{StaticResource Btn.Danger}"
+                                Command="{Binding RejectHostKeyCommand}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Final summary panel -->
+            <Border Grid.Row="1" Style="{StaticResource Card}"
+                    Visibility="{Binding SummaryText, Converter={StaticResource NonEmptyToVisible}}">
+                <StackPanel>
+                    <TextBlock Text="خلاصه نهایی تنظیمات" Style="{StaticResource Text.SubHeading}" Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding SummaryText}" Style="{StaticResource Text.Body}" />
+                    <TabControl Height="220" Margin="0,8,0,0">
+                        <TabItem Header="کانفیگ Portal (VPS)">
+                            <TextBox Style="{StaticResource Log.Console}"
+                                     Text="{Binding SummaryPortalConfig, Mode=OneWay}" />
+                        </TabItem>
+                        <TabItem Header="کانفیگ Bridge (ویندوز)">
+                            <TextBox Style="{StaticResource Log.Console}"
+                                     Text="{Binding SummaryBridgeConfig, Mode=OneWay}" />
+                        </TabItem>
+                    </TabControl>
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button Content="تأیید و ادامه نصب" Style="{StaticResource Btn.Success}"
+                                Command="{Binding AcceptSummaryCommand}" Margin="0,0,8,0" />
+                        <Button Content="انصراف" Style="{StaticResource Btn.Danger}"
+                                Command="{Binding RejectSummaryCommand}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Live log -->
+            <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,12">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="گزارش زنده مراحل"
+                               Style="{StaticResource Text.SubHeading}" Margin="0,0,0,8" />
+                    <TextBox Style="{StaticResource Log.Console}" Height="200"
+                             Text="{Binding LogText, Mode=OneWay}"
+                             VerticalScrollBarVisibility="Auto"
+                             x:Name="LogBox"
+                             TextChanged="OnLogBoxTextChanged" />
+                </DockPanel>
+            </Border>
+
+            <!-- Result banner -->
+            <Border Grid.Row="3" Style="{StaticResource Card}"
+                    Visibility="{Binding ResultText, Converter={StaticResource NonEmptyToVisible}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.SubHeading}">
+                        <Run Text="نتیجه: " /><Run Text="{Binding ResultText, Mode=OneWay}" />
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>

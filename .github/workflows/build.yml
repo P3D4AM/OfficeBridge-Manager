@@ -1,0 +1,97 @@
+name: build
+
+on:
+  push:
+    branches: [main, develop, 'release/**']
+    tags: ['v*']
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore OfficeBridgeManager.sln
+
+      - name: Build (Release, warnings as errors off — logs stay clean)
+        run: dotnet build OfficeBridgeManager.sln -c Release --no-restore
+
+      - name: Test (86 unit tests: configs, UUID, rollback, port collision, ...)
+        run: dotnet test OfficeBridgeManager.sln -c Release --no-build --logger trx
+
+      - name: Publish win-x64 self-contained
+        run: >
+          dotnet publish src/OfficeBridgeManager.App/OfficeBridgeManager.App.csproj
+          -c Release -r win-x64 --self-contained true
+          -o publish/win-x64
+
+      - name: Upload publish artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OfficeBridgeManager-win-x64
+          path: publish/win-x64
+
+  installer:
+    needs: build-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download publish artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: OfficeBridgeManager-win-x64
+          path: publish/win-x64
+
+      - name: Install Inno Setup 6
+        run: |
+          choco install innosetup --version=6.4.3 -y --no-progress
+
+      - name: Compile installer
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer/OfficeBridgeManager.iss
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OfficeBridgeManager-Setup
+          path: installer/OfficeBridgeManager-Setup-*.exe
+
+  release:
+    needs: [build-test, installer]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+
+      - name: Zip publish folder
+        shell: pwsh
+        run: Compress-Archive -Path OfficeBridgeManager-win-x64/* -DestinationPath OfficeBridgeManager-win-x64.zip -Force
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: |
+            OfficeBridgeManager-win-x64.zip
+            OfficeBridgeManager-Setup/OfficeBridgeManager-Setup-*.exe

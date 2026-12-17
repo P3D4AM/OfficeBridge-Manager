@@ -1,0 +1,61 @@
+<Page x:Class="OfficeBridgeManager.App.Views.ReportsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Title="گزارش‌ها"
+      FlowDirection="RightToLeft">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="گزارش عملیات‌ها" Style="{StaticResource Text.Heading}" />
+            <WrapPanel Margin="0,12,0,0">
+                <Button Content="به‌روزرسانی" Style="{StaticResource Btn.Secondary}"
+                        Command="{Binding ReloadCommand}" Margin="0,0,8,8" />
+                <Button Content="خروجی TXT" Style="{StaticResource Btn.Primary}"
+                        Command="{Binding ExportTxtCommand}" Margin="0,0,8,8" />
+                <Button Content="خروجی JSON" Style="{StaticResource Btn.Secondary}"
+                        Command="{Binding ExportJsonCommand}" Margin="0,0,8,8" />
+            </WrapPanel>
+            <Border Style="{StaticResource Card}" Margin="0,0,0,4"
+                    Visibility="{Binding BannerText, Converter={StaticResource NonEmptyToVisible}}">
+                <TextBlock Text="{Binding BannerText}" Style="{StaticResource Text.Body}" TextWrapping="Wrap" />
+            </Border>
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,12,0">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="تاریخچه"
+                               Style="{StaticResource Text.SubHeading}" Margin="0,0,0,8" />
+                    <ListBox ItemsSource="{Binding Reports}"
+                             SelectedItem="{Binding SelectedReport}"
+                             Background="Transparent" BorderThickness="0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Display}" Style="{StaticResource Text.Body}"
+                                           Margin="0,0,0,6" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource Card}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="جزئیات گزارش"
+                               Style="{StaticResource Text.SubHeading}" Margin="0,0,0,8" />
+                    <TextBox Style="{StaticResource Log.Console}"
+                             Text="{Binding DetailText, Mode=OneWay}" />
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>

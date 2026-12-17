@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <Company>P3D4AM</Company>
+    <Product>OfficeBridge Manager</Product>
+    <Version>0.1.0</Version>
+    <FileVersion>0.1.0.0</FileVersion>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <Copyright>Copyright © P3D4AM 2026</Copyright>
+    <RepositoryUrl>https://github.com/P3D4AM/OfficeBridge-Manager</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <Authors>P3D4AM</Authors>
+    <NeutralLanguage>fa-IR</NeutralLanguage>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <CheckForOverflowUnderflow>false</CheckForOverflowUnderflow>
+  </PropertyGroup>
+</Project>

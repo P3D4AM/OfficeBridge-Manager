@@ -1,0 +1,69 @@
+<ui:FluentWindow x:Class="OfficeBridgeManager.App.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="OfficeBridge Manager"
+                 Width="1180" Height="780"
+                 MinWidth="980" MinHeight="640"
+                 WindowStartupLocation="CenterScreen"
+                 FlowDirection="RightToLeft"
+                 Background="{DynamicResource Brush.WindowBackground}"
+                 FontFamily="{StaticResource Font.Vazir}"
+                 Foreground="{DynamicResource Brush.TextPrimary}">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="240" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Sidebar (renders on the right side because of RTL) -->
+        <Border Grid.Column="0" Background="{DynamicResource Brush.SidebarBackground}"
+                BorderBrush="{DynamicResource Brush.Separator}" BorderThickness="0,0,1,0" CornerRadius="0">
+            <DockPanel>
+                <!-- Brand -->
+                <StackPanel DockPanel.Dock="Top" Margin="18,22,18,14">
+                    <TextBlock Text="OfficeBridge"
+                               FontSize="19" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                    <TextBlock Text="مدیریت تونل معکوس دفتر"
+                               FontSize="12" Margin="0,4,0,0"
+                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+
+                <!-- Footer: theme toggle + version -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="18,0,18,16">
+                    <Separator Background="{DynamicResource Brush.Separator}" Height="1" Margin="0,8" />
+                    <Button x:Name="ThemeToggle"
+                            Style="{StaticResource Btn.Secondary}"
+                            Content="تغییر تم (روشن / تاریک)"
+                            HorizontalAlignment="Stretch"
+                            Click="OnThemeToggleClick" />
+                    <TextBlock x:Name="VersionText"
+                               Text="نسخه ۰.۱.۰"
+                               FontSize="11" HorizontalAlignment="Center" Margin="0,10,0,0"
+                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+
+                <!-- Navigation -->
+                <ListBox x:Name="NavList"
+                          Background="Transparent"
+                          BorderThickness="0"
+                          ItemContainerStyle="{StaticResource Nav.ListItem}"
+                          SelectionChanged="OnNavSelectionChanged">
+                    <ListBoxItem Tag="Dashboard" Content="داشبورد" IsSelected="True" />
+                    <ListBoxItem Tag="Wizard" Content="راه‌اندازی اولیه" />
+                    <ListBoxItem Tag="Services" Content="سرویس‌ها" />
+                    <ListBoxItem Tag="Diagnostics" Content="تشخیص و عیب‌یابی" />
+                    <ListBoxItem Tag="Reports" Content="گزارش‌ها" />
+                    <ListBoxItem Tag="Backups" Content="نسخه‌های پشتیبان" />
+                    <ListBoxItem Tag="Settings" Content="تنظیمات" />
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- Page content -->
+        <Border Grid.Column="1" Padding="24,18,24,18">
+            <Frame x:Name="ContentFrame" NavigationUIVisibility="Hidden" />
+        </Border>
+    </Grid>
+</ui:FluentWindow>

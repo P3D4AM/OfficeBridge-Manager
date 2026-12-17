@@ -1,0 +1,32 @@
+# Build outputs
+bin/
+obj/
+publish/
+*.publish.xml
+artifacts/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache.json
+*.sln.docstates
+
+# Test results
+TestResults/
+*.trx
+
+# NuGet
+*.nupkg
+packages/
+nuget.exe
+
+# OS artifacts
+Thumbs.db
+.DS_Store
+
+# Local runtime data (never commit machine state)
+*.local.json
+*.local.dat
+logs/
