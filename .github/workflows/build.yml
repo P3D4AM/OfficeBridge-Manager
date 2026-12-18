@@ -40,6 +40,65 @@ jobs:
           name: OfficeBridgeManager-win-x64
           path: publish/win-x64
 
+  # Real Windows execution check: the published EXE must start and stay alive.
+  # On failure the .NET Runtime event-log entries (with the full stack trace)
+  # and any startup logs are collected as artifacts — this is how the startup
+  # NRE of v0.1.0 was diagnosed.
+  startup-smoke:
+    needs: build-test
+    runs-on: windows-latest
+    steps:
+      - name: Download publish artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: OfficeBridgeManager-win-x64
+          path: publish/win-x64
+
+      - name: Start the app and verify it stays alive
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "publish/win-x64/OfficeBridgeManager.exe"
+          Write-Host "Starting $exe ..."
+          try {
+            $p = Start-Process -FilePath $exe -PassThru -ErrorAction Stop
+          } catch {
+            Write-Host "Plain start failed: $($_.Exception.Message) — retrying with RunAs"
+            $p = Start-Process -FilePath $exe -PassThru -Verb RunAs -ErrorAction Stop
+          }
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) {
+            Write-Host "::error::OfficeBridgeManager.exe exited early with code $($p.ExitCode)"
+            exit 1
+          }
+          Write-Host "OK: app alive after 20s (PID $($p.Id))"
+          Stop-Process -Id $p.Id -Force
+
+      - name: Collect startup logs and crash evidence
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path smoke-evidence | Out-Null
+          $la = Join-Path $env:LOCALAPPDATA "OfficeBridgeManager\Logs"
+          Write-Host "Looking for app logs under $la"
+          if (Test-Path $la) { Copy-Item "$la\*" smoke-evidence/ -Force -ErrorAction SilentlyContinue }
+          Get-WinEvent -FilterHashtable @{LogName='Application'} -MaxEvents 300 -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -in @('.NET Runtime','Application Error','.NET Runtime Optimization Service','Windows Error Reporting') } |
+            Select-Object TimeCreated, ProviderName, Id, Message |
+            Format-List | Out-String -Width 600 | Set-Content smoke-evidence/eventlog.txt
+          Write-Host "---------------- smoke-evidence ----------------"
+          Get-ChildItem smoke-evidence | ForEach-Object {
+            Write-Host "=== $($_.Name) ==="
+            Get-Content $_.FullName -ErrorAction SilentlyContinue | Select-Object -First 150 | ForEach-Object { Write-Host $_ }
+          }
+          Copy-Item smoke-evidence/eventlog.txt smoke-evidence/eventlog-applog.txt -Force -ErrorAction SilentlyContinue
+
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-smoke-evidence
+          path: smoke-evidence
+
   installer:
     needs: build-test
     if: startsWith(github.ref, 'refs/tags/v')
