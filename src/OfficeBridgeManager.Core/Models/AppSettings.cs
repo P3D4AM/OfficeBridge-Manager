@@ -72,4 +72,63 @@ public sealed class AppSettings
 
     /// <summary>First-run wizard completion flag.</summary>
     public bool InitialSetupCompleted { get; set; }
+
+    /// <summary>
+    /// Repairs settings loaded from old, incomplete or hand-edited JSON files.
+    /// System.Text.Json does not enforce non-nullable reference types, so a
+    /// file containing <c>"vps": null</c> deserializes with a null section and
+    /// a null string can reach non-nullable properties; null sections must
+    /// never reach the UI or the orchestrator. Existing (valid) user values
+    /// are preserved — only missing/null members fall back to defaults.
+    /// </summary>
+    public void Normalize()
+    {
+        Vps ??= new VpsSettings();
+        Bridge ??= new BridgeSettings();
+
+        Vps.Host = DefaultIfEmpty(Vps.Host, Constants.WellKnown.DefaultVpsHost);
+        if (Vps.SshPort <= 0)
+        {
+            Vps.SshPort = Constants.WellKnown.DefaultSshPort;
+        }
+
+        Vps.SshUsername = DefaultIfEmpty(Vps.SshUsername, Constants.WellKnown.DefaultSshUsername);
+        if (!Enum.IsDefined(Vps.AuthMode))
+        {
+            Vps.AuthMode = SshAuthMode.Password;
+        }
+
+        Vps.XrayBinaryPath = DefaultIfEmpty(Vps.XrayBinaryPath, Constants.WellKnown.DefaultVpsXrayBinary);
+        Vps.TlsCertificatePath = DefaultIfEmpty(Vps.TlsCertificatePath, Constants.WellKnown.DefaultTlsFullchain);
+        Vps.TlsPrivateKeyPath = DefaultIfEmpty(Vps.TlsPrivateKeyPath, Constants.WellKnown.DefaultTlsPrivateKey);
+        if (Vps.PortalPort <= 0)
+        {
+            Vps.PortalPort = Constants.WellKnown.DefaultPortalPort;
+        }
+
+        if (Vps.LocalTunnelPort <= 0)
+        {
+            Vps.LocalTunnelPort = Constants.WellKnown.DefaultLocalTunnelPort;
+        }
+
+        Bridge.V2RayNXrayPath = DefaultIfEmpty(Bridge.V2RayNXrayPath, Constants.WellKnown.DefaultV2RayNXrayPath);
+        Bridge.CrmHost = DefaultIfEmpty(Bridge.CrmHost, Constants.WellKnown.DefaultCrmHost);
+        if (Bridge.CrmPort <= 0)
+        {
+            Bridge.CrmPort = Constants.WellKnown.DefaultCrmPort;
+        }
+
+        if (!Enum.IsDefined(Theme))
+        {
+            Theme = ThemePreference.Dark;
+        }
+
+        if (ProfileUuid == Guid.Empty)
+        {
+            ProfileUuid = Guid.NewGuid();
+        }
+    }
+
+    private static string DefaultIfEmpty(string? value, string fallback)
+        => string.IsNullOrWhiteSpace(value) ? fallback : value;
 }
