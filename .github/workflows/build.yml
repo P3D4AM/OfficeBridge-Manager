@@ -156,9 +156,16 @@ jobs:
           name: OfficeBridgeManager-win-x64
           path: publish/win-x64
 
-      - name: Install Inno Setup 6
+      - name: Install Inno Setup 6 (use the runner copy, install only when absent)
+        shell: pwsh
         run: |
-          choco install innosetup --version=6.4.3 -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (Test-Path $iscc) {
+            Write-Host "Inno Setup already present: $((Get-Item $iscc).VersionInfo.ProductVersion)"
+          } else {
+            choco install innosetup -y --no-progress
+            if (-not (Test-Path $iscc)) { throw "Inno Setup 6 not available after choco install" }
+          }
 
       - name: Compile installer
         run: |
