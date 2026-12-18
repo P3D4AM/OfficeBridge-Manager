@@ -56,7 +56,12 @@ public sealed class SettingsServiceTests : IDisposable
         await _service.SaveAsync(_service.Current, CancellationToken.None);
 
         var json = await File.ReadAllTextAsync(_paths.SettingsFilePath);
-        Assert.DoesNotContain("password", json, StringComparison.OrdinalIgnoreCase);
+        // Secrets live in the DPAPI-protected store, never in settings.json.
+        // The enum value "authMode": "password" is a mode NAME, not a secret —
+        // assert on the keys that would hold actual secrets instead.
+        Assert.DoesNotContain("sshPassword", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("keyPassphrase", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ssh-key-passphrase", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("secret", json, StringComparison.OrdinalIgnoreCase);
     }
 
