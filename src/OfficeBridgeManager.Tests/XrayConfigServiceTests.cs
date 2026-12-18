@@ -8,8 +8,9 @@ using OfficeBridgeManager.Infrastructure.Storage;
 namespace OfficeBridgeManager.Tests;
 
 /// <summary>
-/// The generated configs MUST mirror the proven Xray 26.x VLESS Reverse
-/// layout, including the freedom firewall restriction to the CRM.
+/// The generated configs MUST mirror the real Xray 26.x VLESS Reverse layout,
+/// including the freedom finalRules restriction to the internal service.
+/// All sample values are generic (RFC 5737 / RFC 2606) — never real addresses.
 /// </summary>
 public sealed class XrayConfigServiceTests : IDisposable
 {
@@ -22,6 +23,15 @@ public sealed class XrayConfigServiceTests : IDisposable
         var root = Path.Combine(Path.GetTempPath(), "obm-cfg-" + Guid.NewGuid().ToString("N"));
         _paths = new TestPathProvider(root);
         _service = new XrayConfigService(_paths);
+
+        // Generic documentation samples — the product defaults are empty by
+        // design (privacy), so tests provide their own values.
+        _settings.Vps.Host = "203.0.113.10";
+        _settings.Vps.PortalPort = 443;
+        _settings.Vps.TlsCertificatePath = "/etc/ssl/officebridge/fullchain.pem";
+        _settings.Vps.TlsPrivateKeyPath = "/etc/ssl/officebridge/privkey.pem";
+        _settings.Bridge.TargetHost = "192.168.10.20";
+        _settings.Bridge.TargetPort = 8080;
     }
 
     public void Dispose()
@@ -51,7 +61,7 @@ public sealed class XrayConfigServiceTests : IDisposable
         var vless = inbounds.Single(i => i!["protocol"]!.GetValue<string>() == "vless");
 
         Assert.Equal(0, (int)vless!["listen"]!.GetValue<string>().CompareTo("0.0.0.0"));
-        Assert.Equal(2443, vless["port"]!.GetValue<int>());
+        Assert.Equal(443, vless["port"]!.GetValue<int>());
         Assert.Equal("none", vless["settings"]!["decryption"]!.GetValue<string>());
 
         var client = vless["settings"]!["clients"]!.AsArray()[0]!.AsObject();
@@ -63,9 +73,9 @@ public sealed class XrayConfigServiceTests : IDisposable
         Assert.Equal("tcp", tls["network"]!.GetValue<string>());
 
         var cert = tls["tlsSettings"]!["certificates"]!.AsArray()[0]!.AsObject();
-        // The stable symlinks must be referenced — renewals change the target only.
-        Assert.Equal(WellKnown.DefaultTlsFullchain, cert["certificateFile"]!.GetValue<string>());
-        Assert.Equal(WellKnown.DefaultTlsPrivateKey, cert["keyFile"]!.GetValue<string>());
+        // The user's stable certificate paths must be referenced verbatim.
+        Assert.Equal("/etc/ssl/officebridge/fullchain.pem", cert["certificateFile"]!.GetValue<string>());
+        Assert.Equal("/etc/ssl/officebridge/privkey.pem", cert["keyFile"]!.GetValue<string>());
     }
 
     [Fact]
@@ -104,21 +114,21 @@ public sealed class XrayConfigServiceTests : IDisposable
             .Single(o => o!["protocol"]!.GetValue<string>() == "vless");
 
         var settings = vless!["settings"]!.AsObject();
-        Assert.Equal(WellKnown.DefaultVpsHost, settings["address"]!.GetValue<string>());
-        Assert.Equal(2443, settings["port"]!.GetValue<int>());
+        Assert.Equal("203.0.113.10", settings["address"]!.GetValue<string>());
+        Assert.Equal(443, settings["port"]!.GetValue<int>());
         Assert.Equal(_settings.ProfileUuid.ToString("d"), settings["id"]!.GetValue<string>());
         Assert.Equal("none", settings["encryption"]!.GetValue<string>());
         Assert.Equal(WellKnown.ReverseInTag, settings["reverse"]!["tag"]!.GetValue<string>());
 
         var tlsSettings = vless["streamSettings"]!["tlsSettings"]!.AsObject();
-        Assert.Equal(WellKnown.DefaultVpsHost, tlsSettings["serverName"]!.GetValue<string>());
+        Assert.Equal("203.0.113.10", tlsSettings["serverName"]!.GetValue<string>());
         Assert.False(tlsSettings["allowInsecure"]!.GetValue<bool>());
 
         Assert.DoesNotContain("vnext", settings.ToJsonString());
     }
 
     [Fact]
-    public void Bridge_FreedomIsRestrictedToTheCrmOnly()
+    public void Bridge_FreedomIsRestrictedToTheInternalServiceOnly()
     {
         var bridge = Bridge(_settings.ProfileUuid);
 
@@ -126,16 +136,18 @@ public sealed class XrayConfigServiceTests : IDisposable
             .Single(o => o!["tag"]!.GetValue<string>() == WellKnown.ReverseDirectTag);
 
         var settings = freedom!["settings"]!.AsObject();
-        Assert.Equal("192.168.1.220:800", settings["redirect"]!.GetValue<string>());
+        Assert.Equal("192.168.10.20:8080", settings["redirect"]!.GetValue<string>());
 
-        var firewall = settings["firewall"]!.AsArray();
-        var allow = firewall[0]!.AsObject();
+        // Xray-core ≥ 26.5.3 uses finalRules (the "firewall" key never existed).
+        Assert.Null(settings["firewall"]);
+        var finalRules = settings["finalRules"]!.AsArray();
+        var allow = finalRules[0]!.AsObject();
         Assert.Equal("allow", allow["action"]!.GetValue<string>());
         Assert.Equal("tcp", allow["network"]!.GetValue<string>());
-        Assert.Equal("192.168.1.220", allow["ip"]!.AsArray()[0]!.GetValue<string>());
-        Assert.Equal("800", allow["port"]!.GetValue<string>());
+        Assert.Equal("192.168.10.20", allow["ip"]!.AsArray()[0]!.GetValue<string>());
+        Assert.Equal("8080", allow["port"]!.GetValue<string>());
 
-        var block = firewall[1]!.AsObject();
+        var block = finalRules[1]!.AsObject();
         Assert.Equal("block", block["action"]!.GetValue<string>());
     }
 
@@ -198,21 +210,81 @@ public sealed class XrayConfigServiceTests : IDisposable
     [Fact]
     public void OwnershipChecks_RecognizeOurFilesAndRejectForeignOnes()
     {
+        var vps = _settings.Vps;
         var ourConfig = _service.GeneratePortalConfig(_settings, _settings.ProfileUuid);
-        Assert.True(_service.LooksLikeManagedConfig(ourConfig));
-        Assert.False(_service.LooksLikeManagedConfig("{ \"log\": {} }"));
-        Assert.False(_service.LooksLikeManagedConfig(string.Empty));
+        Assert.True(_service.LooksLikeManagedConfig(ourConfig, vps));
+        Assert.False(_service.LooksLikeManagedConfig("{ \"log\": {} }", vps));
+        Assert.False(_service.LooksLikeManagedConfig(string.Empty, vps));
 
         var ourUnit = _service.GeneratePortalSystemdUnit(_settings);
         Assert.True(_service.LooksLikeManagedUnit(ourUnit));
 
         var foreignUnit = """
-                         [Unit]
-                         Description=Something Else
-                         [Service]
-                         ExecStart=/bin/x
-                         """;
+                          [Unit]
+                          Description=Something Else
+                          [Service]
+                          ExecStart=/bin/x
+                          """;
         Assert.False(_service.LooksLikeManagedUnit(foreignUnit));
+    }
+
+    [Fact]
+    public void OwnershipCheck_RejectsConfigThatMerelyResemblesOurs()
+    {
+        // AUDIT FIX C: a config that has "some VLESS inbound + some tunnel
+        // inbound" but none of our identity signals must NOT be replaced.
+        var vps = _settings.Vps;
+        var resembling = $$"""
+                           {
+                             "inbounds": [
+                               { "tag": "someone-else-in", "listen": "0.0.0.0", "port": 443, "protocol": "vless",
+                                 "settings": { "decryption": "none", "clients": [ { "id": "00000000-0000-0000-0000-000000000000", "email": "somebody" } ] } },
+                               { "tag": "someone-tunnel", "listen": "127.0.0.1", "port": 18080, "protocol": "tunnel",
+                                 "settings": { "allowedNetwork": "tcp" } }
+                             ],
+                             "outbounds": [ { "tag": "direct", "protocol": "freedom" } ],
+                             "routing": { "rules": [ { "type": "field", "inboundTag": ["someone-tunnel"], "outboundTag": "direct" } ] }
+                           }
+                           """;
+        Assert.False(_service.LooksLikeManagedConfig(resembling, vps));
+    }
+
+    [Fact]
+    public void OwnershipCheck_RejectsPartialCopyOfOurConfig()
+    {
+        // Our real structure but with a missing routing rule / wrong tunnel
+        // port — partial or edited variants must never count as "ours".
+        var vps = _settings.Vps;
+        var ours = _service.GeneratePortalConfig(_settings, _settings.ProfileUuid);
+        var node = JsonNode.Parse(ours)!.AsObject();
+        node["routing"]!["rules"] = new JsonArray();                        // rule removed
+        Assert.False(_service.LooksLikeManagedConfig(node.ToJsonString(), vps));
+
+        var node2 = JsonNode.Parse(ours)!.AsObject();
+        var tunnel = node2["inbounds"]!.AsArray().First(i => i!["protocol"]!.GetValue<string>() == "tunnel")!.AsObject();
+        tunnel["port"] = 19999;                                             // port drifted
+        Assert.False(_service.LooksLikeManagedConfig(node2.ToJsonString(), vps));
+
+        var node3 = JsonNode.Parse(ours)!.AsObject();
+        var vlessIn = node3["inbounds"]!.AsArray().First(i => i!["protocol"]!.GetValue<string>() == "vless")!.AsObject();
+        vlessIn["settings"]!["clients"] = new JsonArray();                  // clients emptied
+        Assert.False(_service.LooksLikeManagedConfig(node3.ToJsonString(), vps));
+    }
+
+    [Fact]
+    public void OwnershipCheck_RejectsConfigWhenSettingsDrifted()
+    {
+        // Same file, but the current settings point at different ports/paths:
+        // replacing it would silently rebind someone else's deployment.
+        var ours = _service.GeneratePortalConfig(_settings, _settings.ProfileUuid);
+        var drifted = new VpsSettings
+        {
+            PortalPort = 8443,
+            LocalTunnelPort = 18081,
+            TlsCertificatePath = "/etc/ssl/other/fullchain.pem",
+            TlsPrivateKeyPath = "/etc/ssl/other/privkey.pem",
+        };
+        Assert.False(_service.LooksLikeManagedConfig(ours, drifted));
     }
 
     [Fact]

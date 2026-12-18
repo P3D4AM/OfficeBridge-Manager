@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OfficeBridgeManager.Core.Abstractions;
+using OfficeBridgeManager.Core.Logic;
 using OfficeBridgeManager.Core.Models;
 using Serilog;
 
@@ -100,6 +101,16 @@ public sealed class SettingsService : ISettingsService
 
     private AppSettings Parse(string json)
     {
+        // v0.1.0 files carry crmHost/crmPort under "bridge". Migrate them
+        // transparently — once — keeping a verbatim backup of the original
+        // file on disk so the operator can always revert to v0.1.0 settings.
+        if (SettingsMigrator.NeedsMigration(json))
+        {
+            BackupLegacyFile();
+            (json, _) = SettingsMigrator.Migrate(json);
+            Log.Information("Legacy v0.1.0 settings keys migrated (crmHost→targetHost, crmPort→targetPort); original backed up: {Path}", LegacyBackupPath);
+        }
+
         AppSettings? settings = TryDeserialize(json);
 
         if (settings is null)
@@ -120,6 +131,26 @@ public sealed class SettingsService : ISettingsService
 
         settings.Normalize();
         return settings;
+    }
+
+    /// <summary>Verbatim copy of the pre-migration file (created once, never overwritten).</summary>
+    private string LegacyBackupPath => _paths.SettingsFilePath + ".legacy-v0.1.bak";
+
+    private void BackupLegacyFile()
+    {
+        try
+        {
+            if (File.Exists(_paths.SettingsFilePath) && !File.Exists(LegacyBackupPath))
+            {
+                File.Copy(_paths.SettingsFilePath, LegacyBackupPath);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Migration proceeds even when the backup copy fails — the values
+            // themselves are never lost, only the revert-to-v0.1.0 convenience.
+            Log.Warning(ex, "Could not create the legacy settings backup at {Path}", LegacyBackupPath);
+        }
     }
 
     private static AppSettings? TryDeserialize(string json)

@@ -121,10 +121,10 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Bridge / CRM -->
+                <!-- Bridge / internal service -->
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Text="Bridge و CRM (سمت ویندوز)" Style="{StaticResource Text.SubHeading}" />
+                        <TextBlock Text="Bridge و سرویس داخلی (سمت ویندوز)" Style="{StaticResource Text.SubHeading}" />
                         <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="220" />
@@ -140,14 +140,71 @@
                             <TextBox Grid.Row="0" Grid.Column="1" Style="{StaticResource Input.TextBox}" Margin="0,0,0,8"
                                      Text="{Binding V2RayNXrayPath, UpdateSourceTrigger=PropertyChanged}" />
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="IP سرور CRM" Style="{StaticResource Text.Body}" Margin="0,0,0,4" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="IP سرویس داخلی" Style="{StaticResource Text.Body}" Margin="0,0,0,4" />
                             <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource Input.TextBox}" Margin="0,0,0,8"
-                                     Text="{Binding CrmHost, UpdateSourceTrigger=PropertyChanged}" />
+                                     Text="{Binding TargetHost, UpdateSourceTrigger=PropertyChanged}" />
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="پورت CRM" Style="{StaticResource Text.Body}" Margin="0,0,0,4" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="پورت سرویس داخلی" Style="{StaticResource Text.Body}" Margin="0,0,0,4" />
                             <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource Input.TextBox}"
-                                     Text="{Binding CrmPort, UpdateSourceTrigger=PropertyChanged}" />
+                                     Text="{Binding TargetPort, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Sanaei / X-UI integration -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="یکپارچه‌سازی سنایی / X-UI" Style="{StaticResource Text.SubHeading}" />
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="220" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="حالت اتصال" Style="{StaticResource Text.Body}" Margin="0,0,0,4" />
+                            <ComboBox Grid.Row="0" Grid.Column="1" Style="{StaticResource Input.ComboBox}" Margin="0,0,0,8"
+                                      ItemsSource="{Binding IntegrationModes}" SelectedItem="{Binding IntegrationMode}" />
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="دامنه عمومی" Style="{StaticResource Text.Body}" Margin="0,0,0,4" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource Input.TextBox}" Margin="0,0,0,8"
+                                     Text="{Binding Domain, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Inbound انتخابی کاربران" Style="{StaticResource Text.Body}" Margin="0,0,0,4" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource Input.TextBox}" Margin="0,0,0,8"
+                                     Text="{Binding SelectedInboundTag, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="پورت HTTPS داخلی Caddy" Style="{StaticResource Text.Body}" Margin="0,0,0,4" />
+                            <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource Input.TextBox}"
+                                     Text="{Binding InternalHttpsPort, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource Text.Secondary}" TextWrapping="Wrap"
+                                   Text="دامنه و Inbound دلخواه خودتان است؛ هیچ مقدار پیش‌فرض شخصی در محصول وجود ندارد. دامنه باید به IP همین VPS اشاره کند و Inbound باید در پنل موجود و فعال باشد (ویزارد هنگام اجرا فهرست می‌کند و از شما می‌پرسد)." />
+                    </StackPanel>
+                </Border>
+
+                <!-- V2RayN rule export -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="قانون مسیریابی سمت V2RayN کاربران" Style="{StaticResource Text.SubHeading}" />
+                        <TextBlock Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Text="کاربران برای ارسال دامنه سرویس داخلی از طریق تونل، این قانون را در تنظیمات Routing نرم‌افزار V2RayN خود اضافه می‌کنند. هیچ پروفایلی به‌صورت خودکار تغییر نمی‌کند و هیچ Credential ذخیره نمی‌شود." />
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Content="ساخت/بازخوانی قانون" Style="{StaticResource Btn.Secondary}"
+                                    Command="{Binding RefreshV2RayNRuleCommand}" Margin="0,0,8,8" />
+                            <Button Content="کپی JSON" Style="{StaticResource Btn.Primary}"
+                                    Command="{Binding CopyV2RayNRuleCommand}" Margin="0,0,8,8" />
+                            <Button Content="ذخیره در فایل…" Style="{StaticResource Btn.Secondary}"
+                                    Command="{Binding ExportV2RayNRuleCommand}" Margin="0,0,8,8" />
+                        </WrapPanel>
+                        <TextBox Style="{StaticResource Log.Console}" Height="110" Margin="0,4,0,8"
+                                 Text="{Binding V2RayNRuleJson, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" />
+                        <TextBlock Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Text="راهنما: در V2RayN به بخش Routing بروید، قانون جدید از نوع field بسازید یا JSON بالا را در ویرایش پیشرفته بچسبانید؛ دامنه full: باید به outboundTag «proxy» (پروفایل فعال کاربر) ارسال شود." />
                     </StackPanel>
                 </Border>
 

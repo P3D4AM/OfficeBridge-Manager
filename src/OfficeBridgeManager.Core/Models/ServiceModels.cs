@@ -1,6 +1,6 @@
 namespace OfficeBridgeManager.Core.Models;
 
-/// <summary>The two managed services of the link.</summary>
+/// <summary>Services watched by the application (v0.2.0 adds the panel side).</summary>
 public enum ManagedServiceKind
 {
     /// <summary>xray-office-portal.service on the VPS.</summary>
@@ -8,6 +8,12 @@ public enum ManagedServiceKind
 
     /// <summary>The local Xray bridge process + scheduled task.</summary>
     Bridge,
+
+    /// <summary>The user's existing Sanaei / X-UI panel (restart only with confirmation).</summary>
+    SanaeiPanel,
+
+    /// <summary>The Caddy web server managed by the integration.</summary>
+    Caddy,
 }
 
 public enum ServiceAction

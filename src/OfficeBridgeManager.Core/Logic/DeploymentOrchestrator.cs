@@ -293,22 +293,22 @@ public sealed class DeploymentOrchestrator
                     : $"گواهی معتبر است — {cert.DaysRemaining} روز اعتبار (صادرکننده: {cert.Issuer})";
             }).ConfigureAwait(false);
 
-            await StageAsync(report, ctx, progress, DeploymentStageId.WindowsCrmConnectivity, ct, async () =>
+            await StageAsync(report, ctx, progress, DeploymentStageId.WindowsInternalServiceConnectivity, ct, async () =>
             {
                 var reachable = await _tcpProbe.CanConnectAsync(
-                    settings.Bridge.CrmHost,
-                    settings.Bridge.CrmPort,
+                    settings.Bridge.TargetHost,
+                    settings.Bridge.TargetPort,
                     TimeSpan.FromSeconds(4),
                     ct).ConfigureAwait(false);
 
                 if (!reachable)
                 {
                     throw new StageFailureException(
-                        $"دسترسی به CRM ({settings.Bridge.CrmHost}:{settings.Bridge.CrmPort}) از این ویندوز برقرار نشد.",
-                        "فایروال ویندوز، مسیریابی شبکه یا وضعیت سرور CRM را بررسی کنید.");
+                        $"دسترسی به سرویس داخلی ({settings.Bridge.TargetHost}:{settings.Bridge.TargetPort}) از این ویندوز برقرار نشد.",
+                        "فایروال ویندوز، مسیریابی شبکه یا وضعیت سرویس داخلی را بررسی کنید.");
                 }
 
-                return "CRM از ویندوز قابل دسترس است.";
+                return "سرویس داخلی از ویندوز قابل دسترس است.";
             }).ConfigureAwait(false);
 
             await StageAsync(report, ctx, progress, DeploymentStageId.UuidGeneration, ct, () =>
@@ -630,7 +630,7 @@ public sealed class DeploymentOrchestrator
         TunnelFailureComponent.ReverseHandshake => "Reverse Handshake انجام نشد (اتصال VLESS بدون تونل معکوس).",
         TunnelFailureComponent.Routing => "مسیریابی/هدایت ترافیک به reverse درست انجام نمی‌شود.",
         TunnelFailureComponent.Firewall => "قوانین فایروال Xray اجازه‌ی دسترسی به مقصد را نمی‌دهند.",
-        TunnelFailureComponent.CrmConnectivity => "دسترسی Bridge به CRM در شبکه دفتر برقرار نیست.",
+        TunnelFailureComponent.InternalServiceConnectivity => "دسترسی Bridge به CRM در شبکه دفتر برقرار نیست.",
         _ => "علت دقیق نامشخص است؛ صفحه تشخیص را اجرا کنید.",
     };
 

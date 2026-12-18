@@ -25,7 +25,7 @@ jobs:
       - name: Build (Release, warnings as errors off — logs stay clean)
         run: dotnet build OfficeBridgeManager.sln -c Release --no-restore
 
-      - name: "Test (114 unit tests: configs, UUID, rollback, port collision, startup robustness, ...)"
+      - name: "Test (208 unit tests: generic defaults+privacy guards, settings migration, Sanaei merge/fixture, Caddy, firewall, audit fixes A-D, orchestrators, startup robustness, ...)"
         run: dotnet test OfficeBridgeManager.sln -c Release --no-build --logger trx
 
       - name: Publish win-x64 self-contained
@@ -66,11 +66,12 @@ jobs:
 
           $scenarios = @(
             @{ Name = "1-wizard-clean-no-settings";   Settings = $null },
-            @{ Name = "2-dashboard-valid-light";      Settings = '{ "vps": { "host": "203.0.113.9", "sshPort": 2222 }, "bridge": { "crmHost": "10.0.0.55" }, "theme": "Light", "initialSetupCompleted": true, "profileUuid": "01234567-89ab-cdef-0123-456789abcdef" }' },
-            @{ Name = "3-dashboard-null-sections";    Settings = '{ "vps": null, "bridge": null, "initialSetupCompleted": true }' },
-            @{ Name = "4-wizard-null-scalars";        Settings = '{ "theme": null, "profileUuid": null, "initialSetupCompleted": null, "acceptedHostFingerprintSha256": "fp-keep" }' },
-            @{ Name = "5-wizard-corrupt-settings";    Settings = '{ not json at all' },
-            @{ Name = "6-dashboard-empty-object";     Settings = '{ }' }
+            @{ Name = "2-dashboard-valid-light";      Settings = '{ "vps": { "host": "203.0.113.9", "sshPort": 2222 }, "bridge": { "targetHost": "192.168.10.20", "targetPort": 8080 }, "integration": { "mode": "SanaeiIntegration", "domain": "office.example.com" }, "theme": "Light", "initialSetupCompleted": true, "profileUuid": "01234567-89ab-cdef-0123-456789abcdef" }' },
+            @{ Name = "3-dashboard-null-sections";    Settings = '{ "vps": null, "bridge": null, "integration": null, "initialSetupCompleted": true }' },
+            @{ Name = "4-wizard-legacy-v0.1-schema";  Settings = '{ "vps": { "host": "203.0.113.9", "sshPort": 2222 }, "bridge": { "crmHost": "192.168.10.20", "crmPort": 8080 }, "initialSetupCompleted": true, "profileUuid": "01234567-89ab-cdef-0123-456789abcdef" }' },
+            @{ Name = "5-wizard-null-scalars";        Settings = '{ "theme": null, "profileUuid": null, "initialSetupCompleted": null, "acceptedHostFingerprintSha256": "fp-keep" }' },
+            @{ Name = "6-wizard-corrupt-settings";    Settings = '{ not json at all' },
+            @{ Name = "7-dashboard-empty-object";     Settings = '{ }' }
           )
 
           $failed = $false

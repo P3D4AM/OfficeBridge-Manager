@@ -6,20 +6,23 @@
 
 **ویندوز (دفتر):**
 - Windows 10/11 x64 با دسترسی Administrator
-- V2RayN نصب‌شده با Xray ≥ 26.x (مسیر پیش‌فرض: `C:\Program Files\v2rayN Desktop\bin\xray\xray.exe`)
-- دسترسی شبکه به VPS (85.9.106.5:2443) و CRM (192.168.1.220:800)
+- V2RayN نصب‌شده با Xray ≥ 26.x (مسیر معمول: `C:\Program Files\v2rayN Desktop\bin\xray\xray.exe`)
+- دسترسی شبکه به VPS خودتان و به سرویس داخلی شبکه دفتر (مثال عمومی مستندات: `192.168.10.20:8080`)
 
-**VPS (ایران):**
+**VPS:**
 - Debian/Ubuntu با دسترسی root (SSH)
-- Xray 26.x در `/usr/local/x-ui/bin/xray-linux-amd64` (نصب x-ui)
-- گواهی TLS در `/root/cert/ip/fullchain.pem` و `/root/cert/ip/privkey.pem`
-- ابزارهای استاندارد: systemd، openssl، curl
+- پنل سنایی / X-UI نصب‌شده با Xray ≥ 26.x (مسیر معمول: `/usr/local/x-ui/bin/xray-linux-amd64`)
+- حالت Portal اختصاصی: گواهی TLS شما در مسیرهای دلخواه (مثال عمومی: `/etc/ssl/officebridge/fullchain.pem` و `privkey.pem`)
+- حالت یکپارچه‌سازی: **Caddy نصب‌شده** + دامنه‌ای که A-record آن به IP همین VPS اشاره می‌کند (مثال عمومی: `office.example.com`)
+- ابزارهای استاندارد: systemd، openssl، curl، sqlite3 (برای یکپارچه‌سازی)
 
 هیچ نصب Python/Git/ابزار توسعه‌ای روی سیستم مقصد لازم نیست.
 
+> همه مقادیر این سند نمونه‌های عمومی مستندات هستند؛ در اولین اجرا مقادیر واقعی خودتان از شما پرسیده می‌شود و هیچ پیش‌فرض شخصی وجود ندارد.
+
 ## روش ۱ — نصب‌کننده (پیشنهادی)
 
-1. `OfficeBridgeManager-Setup-<version>.exe` را اجرا کنید (کلیک راست → Run as administrator خودکار بهخاطر UAC).
+1. `OfficeBridgeManager-Setup-<version>.exe` را اجرا کنید (کلیک راست → Run as administrator خودکار به‌خاطر UAC).
 2. مسیر پیش‌فرض `C:\Program Files\OfficeBridge Manager` است.
 3. پس از نصب، از منوی Start «OfficeBridge Manager» را اجرا کنید.
 
@@ -28,9 +31,9 @@
 - **به داده‌های تنظیمات و Backupها دست نمی‌زند** — در Update حفظ می‌شوند.
 - برنامه را اجرا می‌کند.
 
-**Update:** نصب نسخه جدید روی نسخه قبلی مجاز است؛ نصب‌کننده Bridge را قبل از کپی فایل‌ها به‌شکل امن متوقف می‌کند و پس از نصب، وضعیت سرویس/Task بازبینی می‌شود (`scripts\build-installer.ps1` فایل ساخت است).
+**Update:** نصب نسخه جدید روی نسخه قبلی مجاز است؛ تنظیمات v0.1.0 خودکار به شکل v0.2.0 مهاجرت می‌کند (نسخه اصلی در `settings.json.legacy-v0.1.bak` حفظ می‌شود).
 
-**Uninstall:** Bridge و Task اختصاصی را متوقف/حذف می‌کند اما `/etc/xray-office` روی VPS را دست نمی‌زند (حذف کامل سمت VPS از داخل برنامه: صفحه سرویس‌ها → راهنمای حذف).
+**Uninstall:** Bridge و Task اختصاصی را متوقف/حذف می‌کند اما منابع VPS را دست نمی‌زند (حذف کامل سمت VPS از داخل برنامه: صفحه سرویس‌ها).
 
 ## روش ۲ — بسته مستقل (Self-contained)
 
@@ -41,8 +44,9 @@
 ## ساخت از سورس
 
 ```bash
-dotnet build OfficeBridgeManager.sln          # Windows یا لینوکس (build عرضی WPF فعال است)
-dotnet test OfficeBridgeManager.sln            # ۸۶ تست
+dotnet restore OfficeBridgeManager.sln
+dotnet build  OfficeBridgeManager.sln -c Release
+dotnet test   OfficeBridgeManager.sln -c Release        # ۲۰۱ تست
 dotnet publish src/OfficeBridgeManager.App/OfficeBridgeManager.App.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
 ```
 
@@ -52,13 +56,15 @@ dotnet publish src/OfficeBridgeManager.App/OfficeBridgeManager.App.csproj -c Rel
 powershell -File scripts\build-installer.ps1
 ```
 
-CI: `.github/workflows/build.yml` روی windows-latest هر push/تگ: build + test + publish + آرتیفکت ZIP.
+CI: `.github/workflows/build.yml` روی windows-latest هر push/تگ: restore + build + test + publish + آرتیفکت ZIP + **اجرای واقعی EXE (Startup Smoke)**.
 
 ## اولین اجرا
 
-1. صفحه **تنظیمات** → اطلاعات VPS و رمز SSH را پر و ذخیره کنید (رمز با DPAPI نگه داشته می‌شود).
-2. صفحه **راه‌اندازی اولیه** → «شروع راه‌اندازی»؛ اثر انگشت کلید میزبان را در صورت ناشناخته بودن، با دقت تأیید کنید.
-3. خلاصه نهایی را بازبینی و تأیید کنید؛ مراحل تا تست End-to-End خودکار پیش می‌روند.
-4. در داشبورد «بررسی سلامت کل سیستم» را اجرا کنید — همه نقطه‌ها سبز یعنی زنجیره سالم است.
+1. صفحه **تنظیمات** → مشخصات خودتان: VPS (IP/پورت SSH/رمز یا کلید)، سرویس داخلی (IP/پورت)، و در حالت یکپارچه‌سازی **دامنه** (و در صورت تمایل Inbound؛ ویزارد حین اجرا هم می‌پرسد).
+2. صفحه **ویزارد** → حالت اتصال را انتخاب کنید → «شروع راه‌اندازی».
+3. حالت یکپارچه‌سازی: تشخیص پنل سنایی، فهرست Inboundها و **انتخاب Inbound کاربران فعلی** انجام می‌شود؛ سپس DNS/گواهی بررسی و Diff نمایش داده می‌شود.
+4. تأییدها را با دقت بخوانید (خلاصه تغییرات + هشدار Restart سرویس x-ui) و تأیید کنید.
+5. در داشبورد «بررسی سلامت کل سیستم» را اجرا کنید — همه کارت‌ها سبز یعنی زنجیره سالم است.
+6. برای کاربران V2RayN: از صفحه تنظیمات، **قانون مسیریابی عمومی** را کپی/Export کنید.
 
 </div>

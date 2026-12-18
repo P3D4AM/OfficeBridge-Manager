@@ -2,9 +2,9 @@
   <PropertyGroup>
     <Company>P3D4AM</Company>
     <Product>OfficeBridge Manager</Product>
-    <Version>0.1.0</Version>
-    <FileVersion>0.1.0.0</FileVersion>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <Version>0.2.0</Version>
+    <FileVersion>0.2.0.0</FileVersion>
+    <AssemblyVersion>0.2.0.0</AssemblyVersion>
     <Copyright>Copyright © P3D4AM 2026</Copyright>
     <RepositoryUrl>https://github.com/P3D4AM/OfficeBridge-Manager</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -19,4 +19,8 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <CheckForOverflowUnderflow>false</CheckForOverflowUnderflow>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Test-only internals: process-runner seams, ownership internals, merge internals. -->
+    <InternalsVisibleTo Include="OfficeBridgeManager.Tests" />
+  </ItemGroup>
 </Project>

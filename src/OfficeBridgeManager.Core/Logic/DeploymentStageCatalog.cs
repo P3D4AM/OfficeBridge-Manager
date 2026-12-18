@@ -34,7 +34,7 @@ public static class DeploymentStageCatalog
             "کنترل آزاد بودن پورت‌های Portal و Tunnel روی VPS.", false),
         new(DeploymentStageId.TlsCertificateInspection, "بررسی گواهی TLS و کلید خصوصی",
             "خوانایی، انقضا، SAN و تطابق گواهی با کلید خصوصی.", false),
-        new(DeploymentStageId.WindowsCrmConnectivity, "بررسی دسترسی ویندوز به CRM",
+        new(DeploymentStageId.WindowsInternalServiceConnectivity, "بررسی دسترسی ویندوز به CRM",
             "تست اتصال TCP از این ویندوز به سرور CRM دفتر.", false),
         new(DeploymentStageId.UuidGeneration, "تولید UUID",
             "تولید یا بازیابی شناسه یکسان دو سمت تونل.", false),

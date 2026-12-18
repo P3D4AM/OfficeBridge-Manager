@@ -25,6 +25,9 @@ public sealed class UiDeploymentInteraction : IDeploymentInteraction
     /// <summary>Raised (on the UI thread) when the deployment summary must be approved.</summary>
     public event Action<DeploymentSummary, TaskCompletionSource<bool>>? SummaryApprovalRequested;
 
+    /// <summary>Raised (on the UI thread) when the user must pick the users' inbound.</summary>
+    public event Action<IReadOnlyList<SanaeiInboundInfo>, string?, TaskCompletionSource<string?>>? InboundSelectionRequested;
+
     public Task<HostKeyDecision> ConfirmHostKeyAsync(HostKeyFingerprintInfo fingerprint, CancellationToken ct)
     {
         var tcs = new TaskCompletionSource<HostKeyDecision>();
@@ -36,6 +39,36 @@ public sealed class UiDeploymentInteraction : IDeploymentInteraction
     {
         var tcs = new TaskCompletionSource<bool>();
         _dispatcher.BeginInvoke(() => SummaryApprovalRequested?.Invoke(summary, tcs));
+        return tcs.Task;
+    }
+
+    public Task<string?> SelectInboundAsync(IReadOnlyList<SanaeiInboundInfo> inbounds, string? currentTag, CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<string?>();
+        _dispatcher.BeginInvoke(() => InboundSelectionRequested?.Invoke(inbounds, currentTag, tcs));
+        return tcs.Task;
+    }
+
+    /// <summary>
+    /// v0.2.0: a modal warning + explicit Yes/No before any disruptive restart
+    /// of a live shared service (e.g. x-ui — user connections drop briefly).
+    /// </summary>
+    public Task<bool> ConfirmServiceRestartAsync(string serviceName, string impact, CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<bool>();
+        _dispatcher.BeginInvoke(() =>
+        {
+            var result = MessageBox.Show(
+                "بازراه‌اندازی سرویس «" + serviceName + "» در VPS لازم است."
+                + Environment.NewLine + impact
+                + Environment.NewLine + Environment.NewLine
+                + "ادامه می‌دهید؟",
+                "تأیید بازراه‌اندازی سرویس",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No);
+            tcs.SetResult(result == MessageBoxResult.Yes);
+        });
         return tcs.Task;
     }
 }

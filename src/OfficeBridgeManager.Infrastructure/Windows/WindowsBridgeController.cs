@@ -136,7 +136,18 @@ public sealed class WindowsBridgeController : IBridgeDeploymentService
 
             log.Add("کانفیگ Bridge اعتبارسنجی شد.");
 
-            await _scheduler.EnsureBridgeTaskAsync(ctx.BridgeTaskXml, ct).ConfigureAwait(false);
+            // AUDIT FIX A (v0.2.0): the registration result is checked. A
+            // rejected Task Scheduler registration must FAIL the install (and
+            // roll back) instead of being silently reported as success.
+            var taskRegistered = await _scheduler.EnsureBridgeTaskAsync(ctx.BridgeTaskXml, ct).ConfigureAwait(false);
+            if (!taskRegistered)
+            {
+                var taskInfo = await _scheduler.GetTaskInfoAsync(ct).ConfigureAwait(false);
+                throw new InvalidOperationException(
+                    "ثبت Task Scheduler «OfficeBridge» رد شد؛ نصب به‌عنوان ناموفق اعلام و بازگردانی می‌شود."
+                    + (string.IsNullOrWhiteSpace(taskInfo) ? string.Empty : Environment.NewLine + taskInfo));
+            }
+
             log.Add("Task Scheduler با موفقیت ثبت شد.");
 
             var pid = StartBridgeProcess();
@@ -280,33 +291,42 @@ public sealed class WindowsBridgeController : IBridgeDeploymentService
         }
     }
 
-    public Task<ValidationOutcome> ValidateLocalConfigAsync(string localConfigPath, CancellationToken ct)
+    public async Task<ValidationOutcome> ValidateLocalConfigAsync(string localConfigPath, CancellationToken ct)
     {
-        return Task.Run(() =>
+        // Test seam: replaces the local xray execution (not available in
+        // cross-platform unit tests — the process TIMEOUT path itself is
+        // covered by ProcessRunnerTests with real processes).
+        if (ValidationOverride is not null)
         {
-            var start = new ProcessStartInfo
-            {
-                FileName = _paths.BridgeXrayPath,
-                Arguments = $"run -test -c \"{localConfigPath}\"",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                WorkingDirectory = Path.GetDirectoryName(_paths.BridgeXrayPath) ?? _paths.ProgramDataDir,
-            };
+            return await ValidationOverride(localConfigPath, ct).ConfigureAwait(false);
+        }
 
-            using var process = Process.Start(start);
-            if (process is null)
-            {
-                return ValidationOutcome.Fail(string.Empty, "اجرای xray.exe ممکن نشد.");
-            }
+        // AUDIT FIX D (v0.2.0): STDOUT/STDERR are read asynchronously and the
+        // timeout actually applies — a hanging xray.exe is killed with its
+        // whole process tree instead of blocking the read forever.
+        var start = new ProcessStartInfo
+        {
+            FileName = _paths.BridgeXrayPath,
+            Arguments = $"run -test -c \"{localConfigPath}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = Path.GetDirectoryName(_paths.BridgeXrayPath) ?? _paths.ProgramDataDir,
+        };
 
-            var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-            process.WaitForExit(15000);
-            return process.ExitCode == 0
-                ? ValidationOutcome.Ok(output.Trim())
-                : ValidationOutcome.Fail(output.Trim(), $"کد خروج {process.ExitCode}");
-        }, ct);
+        var outcome = await ProcessRunner.RunAsync(start, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+        if (outcome.TimedOut)
+        {
+            return ValidationOutcome.Fail(
+                outcome.Output,
+                "اعتبارسنجی محلی در ۱۵ ثانیه پاسخ نداد؛ پردازش و درخت فرزندان آن متوقف شد. " + outcome.Error);
+        }
+
+        var output = (outcome.Output + outcome.Error).Trim();
+        return outcome.ExitCode == 0
+            ? ValidationOutcome.Ok(output)
+            : ValidationOutcome.Fail(output, $"کد خروج {outcome.ExitCode}");
     }
 
     public async Task RollbackBridgeAsync(BackupEntry? backup, bool wasRunningBefore, CancellationToken ct)
@@ -367,8 +387,19 @@ public sealed class WindowsBridgeController : IBridgeDeploymentService
         return string.Join(Environment.NewLine, report);
     }
 
+    /// <summary>Test seam for the local validation run (see AUDIT FIX A tests).</summary>
+    internal Func<string, CancellationToken, Task<ValidationOutcome>>? ValidationOverride { get; set; }
+
+    /// <summary>Test seam for the bridge process start (returns a PID).</summary>
+    internal Func<int>? StartProcessOverride { get; set; }
+
     private int StartBridgeProcess()
     {
+        if (StartProcessOverride is not null)
+        {
+            return StartProcessOverride();
+        }
+
         var start = new ProcessStartInfo
         {
             FileName = _paths.BridgeXrayPath,
@@ -514,27 +545,11 @@ public sealed class WindowsBridgeController : IBridgeDeploymentService
     {
         try
         {
-            var start = new ProcessStartInfo
-            {
-                FileName = binaryPath,
-                Arguments = "version",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                WorkingDirectory = Path.GetDirectoryName(binaryPath) ?? Environment.CurrentDirectory,
-            };
-
-            using var process = Process.Start(start);
-            if (process is null)
-            {
-                return "unknown";
-            }
-
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(10000);
-            var firstLine = output.Split('\n', 2)[0].Trim();
-            return firstLine.Length > 60 ? firstLine[..60] : firstLine;
+            // Bounded-lifetime read of the version line (same fix as D — the
+            // synchronous ReadToEnd + WaitForExit pattern could hang forever).
+            var firstLine = ProcessRunner.ReadFirstLineAsync(binaryPath, "version", TimeSpan.FromSeconds(10), CancellationToken.None)
+                .GetAwaiter().GetResult();
+            return string.IsNullOrEmpty(firstLine) ? "unknown" : firstLine;
         }
         catch (Exception)
         {

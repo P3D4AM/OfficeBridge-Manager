@@ -1,5 +1,5 @@
 #define AppName "OfficeBridge Manager"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 #define AppPublisher "P3D4AM"
 #define AppExeName "OfficeBridgeManager.exe"
 #define DataDir "C:\ProgramData\OfficeBridge"

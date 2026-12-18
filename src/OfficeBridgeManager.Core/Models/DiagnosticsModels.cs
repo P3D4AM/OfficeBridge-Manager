@@ -13,7 +13,7 @@ public enum DiagnosticId
     CertificateSanIpValidation,
     CertificateKeyMatching,
     TcpPortAvailability,
-    WindowsToCrmConnection,
+    WindowsToInternalServiceConnection,
     WindowsToPortalConnection,
     PortalServiceStatus,
     BridgeTaskStatus,
@@ -45,7 +45,7 @@ public enum TunnelFailureComponent
     ReverseHandshake,
     Routing,
     Firewall,
-    CrmConnectivity,
+    InternalServiceConnectivity,
     Unknown,
 }
 

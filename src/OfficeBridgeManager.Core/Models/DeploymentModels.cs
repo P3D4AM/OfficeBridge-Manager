@@ -12,7 +12,7 @@ public enum DeploymentStageId
     VpsOsPrerequisites = 7,
     VpsPortAvailability = 8,
     TlsCertificateInspection = 9,
-    WindowsCrmConnectivity = 10,
+    WindowsInternalServiceConnectivity = 10,
     UuidGeneration = 11,
     ConfigGeneration = 12,
     DeploymentSummary = 13,

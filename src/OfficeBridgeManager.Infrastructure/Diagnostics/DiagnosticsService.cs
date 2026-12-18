@@ -12,7 +12,7 @@ namespace OfficeBridgeManager.Infrastructure.Diagnostics;
 /// <summary>
 /// Implements the full troubleshooting suite. Every failure carries a cause
 /// and a concrete fix; reverse-tunnel failures are localized to the failing
-/// chain component (TCP / TLS / UUID / handshake / routing / firewall / CRM).
+/// chain component (TCP / TLS / UUID / handshake / routing / firewall / internal service).
 /// </summary>
 public sealed partial class DiagnosticsService : IDiagnosticsService
 {
@@ -28,7 +28,7 @@ public sealed partial class DiagnosticsService : IDiagnosticsService
         DiagnosticId.CertificateSanIpValidation,
         DiagnosticId.CertificateKeyMatching,
         DiagnosticId.TcpPortAvailability,
-        DiagnosticId.WindowsToCrmConnection,
+        DiagnosticId.WindowsToInternalServiceConnection,
         DiagnosticId.WindowsToPortalConnection,
         DiagnosticId.PortalServiceStatus,
         DiagnosticId.BridgeTaskStatus,
@@ -95,7 +95,7 @@ public sealed partial class DiagnosticsService : IDiagnosticsService
         DiagnosticId.CertificateSanIpValidation => CheckCertificateAsync(ct, include: CertAspect.San),
         DiagnosticId.CertificateKeyMatching => CheckCertificateAsync(ct, include: CertAspect.Matching),
         DiagnosticId.TcpPortAvailability => CheckPortAvailabilityAsync(ct),
-        DiagnosticId.WindowsToCrmConnection => CheckTcpAsync(_settings.Current.Bridge.CrmHost, _settings.Current.Bridge.CrmPort, "CRM", ct),
+        DiagnosticId.WindowsToInternalServiceConnection => CheckTcpAsync(_settings.Current.Bridge.TargetHost, _settings.Current.Bridge.TargetPort, "سرویس داخلی", ct),
         DiagnosticId.WindowsToPortalConnection => CheckTcpAsync(_settings.Current.Vps.Host, _settings.Current.Vps.PortalPort, "Portal", ct),
         DiagnosticId.PortalServiceStatus => CheckPortalServiceAsync(ct),
         DiagnosticId.BridgeTaskStatus => CheckBridgeAsync(ct),
@@ -444,7 +444,7 @@ public sealed partial class DiagnosticsService : IDiagnosticsService
                 Detail = result.Detail,
                 Hint = result.FailureComponent switch
                 {
-                    TunnelFailureComponent.CrmConnectivity => "سرور CRM و شبکه دفتر را بررسی کنید.",
+                    TunnelFailureComponent.InternalServiceConnectivity => "سرور سرویس داخلی و شبکه دفتر را بررسی کنید.",
                     TunnelFailureComponent.Routing => "قانون مسیریابی tunnel→reverse در کانفیگ Portal را بررسی کنید (دوباره Deploy کنید).",
                     TunnelFailureComponent.Firewall => "قوانین فایروال Freedom در کانفیگ Bridge فقط CRM را مجاز می‌کنند — مقصد باید دقیقاً همان CRM باشد.",
                     _ => "آزمون‌های SSH/TCP/TLS/سرویس‌ها را بالاتر در همین صفحه اجرا کنید تا علت دقیق مشخص شود.",
@@ -507,7 +507,7 @@ public sealed partial class DiagnosticsService : IDiagnosticsService
 
     private static DiagnosticId ForTarget(string target) => target switch
     {
-        "CRM" => DiagnosticId.WindowsToCrmConnection,
+        "CRM" => DiagnosticId.WindowsToInternalServiceConnection,
         _ => DiagnosticId.WindowsToPortalConnection,
     };
 
@@ -561,7 +561,7 @@ public sealed partial class DiagnosticsService : IDiagnosticsService
         DiagnosticId.CertificateSanIpValidation => "SAN/IP گواهی",
         DiagnosticId.CertificateKeyMatching => "تطابق گواهی و کلید",
         DiagnosticId.TcpPortAvailability => "آزاد بودن پورت‌های TCP",
-        DiagnosticId.WindowsToCrmConnection => "اتصال ویندوز به CRM",
+        DiagnosticId.WindowsToInternalServiceConnection => "اتصال ویندوز به سرویس داخلی",
         DiagnosticId.WindowsToPortalConnection => "اتصال ویندوز به Portal",
         DiagnosticId.PortalServiceStatus => "وضعیت سرویس Portal",
         DiagnosticId.BridgeTaskStatus => "وضعیت Task سرویس Bridge",

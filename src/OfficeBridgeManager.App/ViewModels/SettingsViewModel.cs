@@ -1,3 +1,4 @@
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OfficeBridgeManager.Core.Abstractions;
@@ -29,8 +30,12 @@ public partial class SettingsViewModel : ViewModelBase
         PortalPort = current.Vps.PortalPort;
         LocalTunnelPort = current.Vps.LocalTunnelPort;
         V2RayNXrayPath = current.Bridge.V2RayNXrayPath;
-        CrmHost = current.Bridge.CrmHost;
-        CrmPort = current.Bridge.CrmPort;
+        TargetHost = current.Bridge.TargetHost;
+        TargetPort = current.Bridge.TargetPort;
+        IntegrationMode = current.Integration.Mode;
+        Domain = current.Integration.Domain;
+        InternalHttpsPort = current.Integration.InternalHttpsPort;
+        SelectedInboundTag = current.Integration.SelectedInboundTag ?? string.Empty;
         Theme = current.Theme;
         FingerprintText = current.AcceptedHostFingerprintSha256 ?? "—";
     }
@@ -44,17 +49,23 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _privateKeyPath = string.Empty;
     [ObservableProperty] private string _sshKeyPassphrase = string.Empty;
 
-    // ----- VPS deployment
+    // ----- VPS deployment (dedicated portal)
     [ObservableProperty] private string _vpsXrayBinaryPath = string.Empty;
     [ObservableProperty] private string _tlsCertificatePath = string.Empty;
     [ObservableProperty] private string _tlsPrivateKeyPath = string.Empty;
     [ObservableProperty] private int _portalPort;
     [ObservableProperty] private int _localTunnelPort;
 
-    // ----- Bridge / CRM
+    // ----- Bridge / internal service
     [ObservableProperty] private string _v2RayNXrayPath = string.Empty;
-    [ObservableProperty] private string _crmHost = string.Empty;
-    [ObservableProperty] private int _crmPort;
+    [ObservableProperty] private string _targetHost = string.Empty;
+    [ObservableProperty] private int _targetPort;
+
+    // ----- Integration (Sanaei / X-UI)
+    [ObservableProperty] private IntegrationMode _integrationMode;
+    [ObservableProperty] private string _domain = string.Empty;
+    [ObservableProperty] private int _internalHttpsPort;
+    [ObservableProperty] private string _selectedInboundTag = string.Empty;
 
     // ----- Look
     [ObservableProperty] private ThemePreference _theme;
@@ -68,9 +79,15 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private string _fingerprintText = "—";
 
+    /// <summary>The V2RayN client routing rule JSON (refreshed on demand).</summary>
+    [ObservableProperty]
+    private string _v2RayNRuleJson = string.Empty;
+
     public Array AuthModes => Enum.GetValues<SshAuthMode>();
 
     public Array Themes => Enum.GetValues<ThemePreference>();
+
+    public Array IntegrationModes => Enum.GetValues<IntegrationMode>();
 
     public string ThemeText => Theme switch
     {
@@ -79,10 +96,78 @@ public partial class SettingsViewModel : ViewModelBase
         _ => "هماهنگ با سیستم",
     };
 
+    public string IntegrationModeText => IntegrationMode switch
+    {
+        IntegrationMode.SanaeiIntegration => "یکپارچه‌سازی با Inbound موجود سنایی",
+        _ => "Portal اختصاصی (حالت v0.1.0)",
+    };
+
     partial void OnThemeChanged(ThemePreference value)
     {
         global::OfficeBridgeManager.App.App.ApplyTheme(value, applyLibraryTheme: true);
         OnPropertyChanged(nameof(ThemeText));
+    }
+
+    partial void OnIntegrationModeChanged(IntegrationMode value)
+        => OnPropertyChanged(nameof(IntegrationModeText));
+
+    [RelayCommand]
+    private void RefreshV2RayNRule()
+    {
+        // The client-side rule routes the office domain through the active
+        // proxy (the user's own existing profile). No profile is modified,
+        // no credentials are stored — only the domain from the settings.
+        V2RayNRuleJson = V2RayNRuleExport.BuildRoutingRuleJson(
+            string.IsNullOrWhiteSpace(Domain) ? "(دامنه در تنظیمات وارد نشده)" : Domain.Trim());
+        OnPropertyChanged(nameof(V2RayNRuleJson));
+    }
+
+    [RelayCommand]
+    private void CopyV2RayNRule()
+    {
+        if (string.IsNullOrWhiteSpace(V2RayNRuleJson) || V2RayNRuleJson.Contains("دامنه در تنظیمات"))
+        {
+            BannerIsError = true;
+            BannerText = "ابتدا دامنه را در تنظیمات وارد و قانون را بسازید.";
+            return;
+        }
+
+        try
+        {
+            System.Windows.Clipboard.SetText(V2RayNRuleJson);
+            BannerIsError = false;
+            BannerText = "قانون مسیریابی در کلیپ‌بورد کپی شد؛ در V2RayN در بخش Routing قرار دهید.";
+        }
+        catch (Exception ex)
+        {
+            BannerIsError = true;
+            BannerText = "کپی ناموفق بود: " + ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    private void ExportV2RayNRule()
+    {
+        if (string.IsNullOrWhiteSpace(V2RayNRuleJson) || V2RayNRuleJson.Contains("دامنه در تنظیمات"))
+        {
+            BannerIsError = true;
+            BannerText = "ابتدا دامنه را در تنظیمات وارد و قانون را بسازید.";
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "ذخیره قانون مسیریابی V2RayN",
+            Filter = "JSON (*.json)|*.json|Text (*.txt)|*.txt",
+            FileName = "v2rayn-office-rule.json",
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            File.WriteAllText(dialog.FileName, V2RayNRuleJson);
+            BannerIsError = false;
+            BannerText = "قانون در «" + dialog.FileName + "» ذخیره شد.";
+        }
     }
 
     [RelayCommand]
@@ -100,8 +185,12 @@ public partial class SettingsViewModel : ViewModelBase
         current.Vps.PortalPort = PortalPort;
         current.Vps.LocalTunnelPort = LocalTunnelPort;
         current.Bridge.V2RayNXrayPath = V2RayNXrayPath.Trim();
-        current.Bridge.CrmHost = CrmHost.Trim();
-        current.Bridge.CrmPort = CrmPort;
+        current.Bridge.TargetHost = TargetHost.Trim();
+        current.Bridge.TargetPort = TargetPort;
+        current.Integration.Mode = IntegrationMode;
+        current.Integration.Domain = Domain.Trim();
+        current.Integration.InternalHttpsPort = InternalHttpsPort;
+        current.Integration.SelectedInboundTag = string.IsNullOrWhiteSpace(SelectedInboundTag) ? null : SelectedInboundTag.Trim();
         current.Theme = Theme;
 
         var errors = Validators.ValidateSettings(current);

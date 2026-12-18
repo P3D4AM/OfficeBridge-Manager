@@ -53,7 +53,7 @@ public sealed class EndToEndResult
 
     public required int? HttpCode { get; init; }
 
-    /// <summary>Location header returned by the CRM (e.g. /Cartables/Cartables/HomePage).</summary>
+    /// <summary>Location header returned by the internal service (any 2xx/3xx answer means the chain works).</summary>
     public string? RedirectLocation { get; init; }
 
     public string? Detail { get; init; }

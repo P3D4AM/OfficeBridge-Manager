@@ -45,11 +45,11 @@ public sealed class SettingsRobustnessTests : IDisposable
         Assert.NotNull(service.Current);
         Assert.NotNull(service.Current.Vps);
         Assert.NotNull(service.Current.Bridge);
-        Assert.Equal(WellKnown.DefaultVpsHost, service.Current.Vps.Host);
+        Assert.Equal(string.Empty, service.Current.Vps.Host);
         Assert.Equal(WellKnown.DefaultSshPort, service.Current.Vps.SshPort);
         Assert.Equal(WellKnown.DefaultPortalPort, service.Current.Vps.PortalPort);
-        Assert.Equal(WellKnown.DefaultCrmHost, service.Current.Bridge.CrmHost);
-        Assert.Equal(WellKnown.DefaultCrmPort, service.Current.Bridge.CrmPort);
+        Assert.Equal(string.Empty, service.Current.Bridge.TargetHost);
+        Assert.Equal(0, service.Current.Bridge.TargetPort);
         Assert.Equal(ThemePreference.Dark, service.Current.Theme);
         Assert.NotEqual(Guid.Empty, service.Current.ProfileUuid);
     }
@@ -65,9 +65,9 @@ public sealed class SettingsRobustnessTests : IDisposable
         settings.Vps.SshPort = 2222;
         settings.Vps.SshUsername = "deploy";
         settings.Vps.AuthMode = SshAuthMode.PrivateKey;
-        settings.Vps.PortalPort = 2443;
-        settings.Bridge.CrmHost = "10.0.0.55";
-        settings.Bridge.CrmPort = 800;
+        settings.Vps.PortalPort = 2053;
+        settings.Bridge.TargetHost = "10.0.0.55";
+        settings.Bridge.TargetPort = 8080;
         settings.AcceptedHostFingerprintSha256 = "sha256-fingerprint";
         settings.Theme = ThemePreference.Light;
         settings.InitialSetupCompleted = true;
@@ -79,7 +79,7 @@ public sealed class SettingsRobustnessTests : IDisposable
         Assert.Equal(2222, reloaded.Vps.SshPort);
         Assert.Equal("deploy", reloaded.Vps.SshUsername);
         Assert.Equal(SshAuthMode.PrivateKey, reloaded.Vps.AuthMode);
-        Assert.Equal("10.0.0.55", reloaded.Bridge.CrmHost);
+        Assert.Equal("10.0.0.55", reloaded.Bridge.TargetHost);
         Assert.Equal("sha256-fingerprint", reloaded.AcceptedHostFingerprintSha256);
         Assert.Equal(ThemePreference.Light, reloaded.Theme);
         Assert.True(reloaded.InitialSetupCompleted);
@@ -93,8 +93,8 @@ public sealed class SettingsRobustnessTests : IDisposable
         WriteSettingsFile("{}");
         var service = new SettingsService(_paths);
 
-        Assert.Equal(WellKnown.DefaultVpsHost, service.Current.Vps.Host);
-        Assert.Equal(WellKnown.DefaultCrmHost, service.Current.Bridge.CrmHost);
+        Assert.Equal(string.Empty, service.Current.Vps.Host);
+        Assert.Equal(string.Empty, service.Current.Bridge.TargetHost);
         Assert.Equal(ThemePreference.Dark, service.Current.Theme);
         Assert.NotEqual(Guid.Empty, service.Current.ProfileUuid);
     }
@@ -107,11 +107,11 @@ public sealed class SettingsRobustnessTests : IDisposable
         var service = new SettingsService(_paths);
 
         // Before the fix these were null and threw NullReferenceException
-        // the moment any consumer touched Vps.Host / Bridge.CrmHost.
+        // the moment any consumer touched Vps.Host / Bridge.TargetHost.
         Assert.NotNull(service.Current.Vps);
         Assert.NotNull(service.Current.Bridge);
-        Assert.Equal(WellKnown.DefaultVpsHost, service.Current.Vps.Host);
-        Assert.Equal(WellKnown.DefaultCrmHost, service.Current.Bridge.CrmHost);
+        Assert.Equal(string.Empty, service.Current.Vps.Host);
+        Assert.Equal(string.Empty, service.Current.Bridge.TargetHost);
     }
 
     // ---- Scenario: null scalars must not wipe the other user values ----
@@ -143,16 +143,16 @@ public sealed class SettingsRobustnessTests : IDisposable
         WriteSettingsFile("""
         {
           "vps": { "host": null, "sshUsername": null, "sshPort": 2223 },
-          "bridge": { "crmHost": null, "crmPort": 800 }
+          "bridge": { "targetHost": null, "targetPort": 8080 }
         }
         """);
         var service = new SettingsService(_paths);
 
-        Assert.Equal(WellKnown.DefaultVpsHost, service.Current.Vps.Host);
+        Assert.Equal(string.Empty, service.Current.Vps.Host);
         Assert.Equal(WellKnown.DefaultSshUsername, service.Current.Vps.SshUsername);
         Assert.Equal(2223, service.Current.Vps.SshPort);
-        Assert.Equal(WellKnown.DefaultCrmHost, service.Current.Bridge.CrmHost);
-        Assert.Equal(800, service.Current.Bridge.CrmPort);
+        Assert.Equal(string.Empty, service.Current.Bridge.TargetHost);
+        Assert.Equal(8080, service.Current.Bridge.TargetPort);
     }
 
     // ---- Scenario: corrupt / empty / null-literal / wrong-shape files ----
@@ -171,7 +171,7 @@ public sealed class SettingsRobustnessTests : IDisposable
         Assert.NotNull(service.Current);
         Assert.NotNull(service.Current.Vps);
         Assert.NotNull(service.Current.Bridge);
-        Assert.Equal(WellKnown.DefaultVpsHost, service.Current.Vps.Host);
+        Assert.Equal(string.Empty, service.Current.Vps.Host);
         Assert.NotEqual(Guid.Empty, service.Current.ProfileUuid);
     }
 

@@ -2,14 +2,19 @@
 
 <div dir="rtl">
 
-**نسخه 0.1.0 — آزمایشی (v0.1.0-test.1)**
+**نسخه 0.2.0 — آزمایشی (v0.2.0-test.1)**
 
-ابزار ویندوزی حرفه‌ای برای **نصب، مدیریت، عیب‌یابی، بازیابی و نگهداری ارتباط Reverse Tunnel بین شبکه داخلی دفتر و سرور اینترنتی (VPS)** — بدون نیاز به اجرای دستی دستورات Linux و PowerShell.
+ابزار ویندوزی حرفه‌ای برای **نصب، مدیریت، عیب‌یابی، بازیابی و نگهداری دسترسی امن به سرویس‌های شبکه داخلی دفتر از طریق VPS اینترنتی** — بدون اجرای دستی دستورات Linux و PowerShell. محصول عمومی است و روی **VPS، شبکه داخلی، دامنه و پنل سنایی خودِ کاربر** کار می‌کند؛ هیچ مقدار شخصی در کد، مستندات یا تست‌ها وجود ندارد.
 
-این نرم‌افزار فقط یک SSH Client نیست؛ یک محصول کامل برای استقرار امن معماری **VLESS Reverse خود Xray** است که بین VPS ایران و CRM دفتر تونل معکوس برقرار می‌کند:
+دو معماری عملیاتی پشتیبانی می‌شود:
 
 ```
-Internet → VPS ایران (Xray Office Portal) → VLESS Reverse Tunnel/TLS → Windows OfficeBridge → CRM دفتر
+حالت ۱ — Portal اختصاصی (v0.1.0):
+Internet → VPS (Xray Office Portal) → VLESS Reverse Tunnel/TLS → Windows OfficeBridge → سرویس داخلی
+
+حالت ۲ — یکپارچه‌سازی با Inbound موجود سنایی (v0.2.0):
+کاربران مجاز V2RayN → Inbound فعلی سنایی (X-UI) → Rule دامنه
+   → Outbound office-crm → Caddy داخلی HTTPS :8443 → Portal :18080 → Windows OfficeBridge → سرویس داخلی
 ```
 
 | | |
@@ -18,97 +23,79 @@ Internet → VPS ایران (Xray Office Portal) → VLESS Reverse Tunnel/TLS �
 | طراحی | WPF UI (Fluent) + فونت Vazirmatn + راست‌به‌چپ + دارک/لایت |
 | ارتباط | SSH.NET (SSH + SFTP) با Host Key Pinning |
 | سریال‌سازی | System.Text.Json |
-| لاگ | Serilog |
+| لاگ | Serilog + سیستم تشخیص راه‌اندازی (Startup Diagnostics) |
 | رمزهای محرمانه | Windows DPAPI (LocalMachine) |
-| تست | xUnit — ۸۶ تست (کانفیگ، UUID، Rollback، Port Collision و…) |
+| تست | xUnit — ۲۰۱ تست (کانفیگ، ادغام سنایی، Caddy، فایروال، Migration، Rollback و…) |
 
 ---
 
-## امکانات
+## امکانات (v0.2.0)
 
-- **داشبورد** — وضعیت لحظه‌ای ۷ جزء زنجیره (SSH، سرویس Portal، Bridge ویندوز، Task Scheduler، CRM، گواهی TLS، تست End-to-End) با زمان آخرین بررسی + دکمه‌های سلامت/راه‌اندازی/توقف/راه‌اندازی مجدد.
-- **ویزارد راه‌اندازی اولیه ۱۸ مرحله‌ای** — از شناسایی ویندوز و xray.exe تا نصب کامل و تست End-to-End؛ تأیید اثر انگشت کلید میزبان و خلاصه نهایی تنظیمات از شما پرسیده می‌شود.
-- **مدیریت سرویس‌ها** — Start/Stop/Restart/Enable/Disable مستقل برای Portal (systemd) و Bridge (پردازش ویندوز + Task Scheduler) با نمایش PID و آخرین لاگ‌ها.
-- **تشخیص و عیب‌یابی ۱۷ آزمونه** — از اتصال SSH تا تست HTTP انتهای زنجیره؛ خطای تونل به‌صورت علت‌محور (TCP / TLS / UUID / Reverse Handshake / Routing / Firewall / CRM) دسته‌بندی و با راه‌حل نمایش داده می‌شود.
-- **گزارش عملیات** — ثبت مرحله‌به‌مرحله هر عملیات با مدت، نتیجه و جزئیات؛ خروجی TXT و JSON.
-- **نسخه‌های پشتیبان** — پشتیبان‌گیری خودکار پیش از هر تغییر، تاریخچه نسخه‌ها، بازیابی امن.
-- **تنظیمات** — تغییر همه پارامترها؛ رمز SSH هرگز متن ساده ذخیره نمی‌شود (DPAPI).
+- **دو حالت اتصال**: Portal اختصاصی (حالت کامل v0.1.0) و **یکپارچه‌سازی با Inbound موجود سنایی** — کاربران فعلی با همان پروفایل و Credential خودشان، بدون هیچ تغییر در UUIDها.
+- **داشبورد ۱۳ جزئی** — وضعیت لحظه‌ای همه اجزا (SSH، Portal، Bridge، Task Scheduler، پنل سنایی، Inbound انتخابی، Outbound/Routing، Caddy، گواهی TLS داخلی، فایروال IPv4/IPv6، قوانین دائمی فایروال، سرویس داخلی و End-to-End).
+- **ویزارد دو مسیره** — ۱۸ مرحله‌ای Portal اختصاصی یا ۲۰ مرحله‌ای یکپارچه‌سازی؛ تشخیص سنایی، فهرست و **انتخاب Inbound** با تأیید شما، بررسی DNS، پیش‌نمایش Diff (X-UI + Caddy + فایروال)، تأیید صریح، پشتیبان‌گیری و اعمال با بازگردانی کامل.
+- **ماژول Caddy** — مدیریت HTTPS داخلی روی Loopback با صدا/تمدید خودکار گواهی ACME (HTTP-01 روی پورت 80)؛ فقط بلوک مدیریت‌شده خود محصول تغییر می‌کند.
+- **ماژول فایروال** — مسدودسازی 443 عمومی در IPv4+IPv6 با قاعده اختصاصی Commentدار، Idempotent، با Backup/مقایسه/ذخیره دائمی و Dry Run؛ بدون Flush و بدون تغییر Policy.
+- **قانون مسیریابی V2RayN قابل Export** — JSON آماده کپی/ذخیره برای کاربران نهایی؛ هیچ پروفایلی تغییر نمی‌کند.
+- **تشخیص و عیب‌یابی**، **گزارش عملیات**، **نسخه‌های پشتیبان** و **تنظیمات** — همان کیفیت v0.1.0.
+- **سیستم تشخیص راه‌اندازی** — لاگ مرحله‌به‌مرحله Startup در `%LOCALAPPDATA%\OfficeBridgeManager\Logs` با Stack Trace کامل برای هر خرابی.
 
 ## ایمنی عملیات روی VPS (خیلی مهم)
 
 برنامه **مطلقاً** به منابع زیر دست نمی‌زند:
 
-- `/usr/local/x-ui/bin/config.json` و `x-ui.service` (پنل فعلی)
-- DFR، strongSwan، IPsec، تونل فعلی سرور
+- `/usr/local/x-ui/bin/config.json` و `x-ui.service` (پنل فعلی) — تغییر پایدار فقط از طریق رکورد `xrayTemplateConfig` DB و با تراکنش + پشتیبان SQLite Backup API.
+- DFR، strongSwan، IPsec، تونل فعلی سرور، Ruleهای فایروال موجود.
 
-فقط موارد اختصاصی خودش را می‌نویسد:
+مسیرهای اختصاصی محصول: `/etc/xray-office/`، `xray-office-portal.service`، `/var/log/xray-office/` و پشتیبان‌ها در `/var/backups/officebridge/`.
 
-- `/etc/xray-office/portal.json`
-- `/etc/systemd/system/xray-office-portal.service`
-- `/var/log/xray-office/`
+ترتیب هر تغییر: **بررسی مالکیت/اسکیما ← پشتیبان ← اعتبارسنجی (`xray run -test` / `caddy validate`) ← نمایش Diff ← تأیید صریح شما ← اعمال تراکنشی ← بررسی ← بازگردانی خودکار در صورت شکست**. بازراه‌اندازی سرویس‌های زنده (x-ui) فقط با تأیید صریح انجام می‌شود. لاگ‌ها و گزارش‌ها هرگز Secret، UUID یا رمز ندارند.
 
-هر تغییر فایل با این ترتیب انجام می‌شود: **بررسی مالکیت فایل ← تهیه Backup ← نوشتن فایل موقت ← اعتبارسنجی با `xray run -test` ← جایگزینی اتمیک ← Restart ← بررسی وضعیت**؛ در صورت شکست، وضعیت قبلی به‌صورت خودکار بازگردانی می‌شود. پورت اشغال‌شده توسط سرویس غیرمرتبط، عملیات را متوقف می‌کند. هیچ قانون Firewall/NAT تغییر نمی‌کند.
-
-در سمت ویندوز، دسترسی شبکه Bridge با قوانین `firewall` در Freedom **فقط به TCP همان IP و پورت CRM** محدود است — این محدودیت هرگز حذف نمی‌شود و دسترسی عمومی به کل شبکه LAN ایجاد نمی‌شود.
+در سمت ویندوز، دسترسی شبکه Bridge با `finalRules` در Freedom **فقط به TCP همان IP و پورت سرویس داخلی** محدود است (سازگار با Xray ≥ 26.5.3).
 
 ## شروع سریع
 
-1. ویندوز 10/11 x64؛ V2RayN (با Xray 26.11.9) نصب‌شده؛ دسترسی Administrator.
+1. ویندوز 10/11 x64؛ V2RayN (با Xray ≥ 26.11.9) نصب‌شده؛ دسترسی Administrator.
 2. برنامه را نصب/اجرا کنید (نصب‌کننده Inno Setup یا خروجی مستقل win-x64).
-3. در صفحه **تنظیمات** IP و پورت SSH و رمز VPS را وارد و ذخیره کنید.
-4. به **راه‌اندازی اولیه** بروید و «شروع راه‌اندازی» را بزنید؛ مراحل را دنبال کنید.
-5. پس از تست End-to-End (پاسخ 302 از CRM)، زنجیره برقرار است. پاسخ `302` با مقصد `Cartables/Cartables/HomePage` در وضعیت فعلی CRM **موفقیت** است، نه خطا.
+3. در صفحه **تنظیمات** مشخصات خودتان را وارد کنید: IP VPS، SSH، مسیر گواهی، IP/پورت سرویس داخلی، و در حالت یکپارچه‌سازی: **دامنه** و (اختیاری) Inbound.
+4. به **ویزارد راه‌اندازی** بروید، حالت را انتخاب کنید و «شروع راه‌اندازی» را بزنید.
+5. در حالت یکپارچه‌سازی، فهرست Inboundها از پنل شما خوانده می‌شود و از شما پرسیده می‌شود کاربران فعلی کدام Inbound را استفاده می‌کنند.
+6. پیش‌نمایش Diff را بررسی، تأیید کنید؛ در پایان تست End-to-End (پاسخ HTTP 2xx/3xx؛ 302 رفتار بهینه است) نشان می‌دهد زنجیره کار می‌کند.
+7. برای کاربران V2RayN، قانون مسیریابی عمومی را از صفحه تنظیمات Export کنید.
 
-مستندات کامل:
+## مستندات
 
-- [معماری](docs/ARCHITECTURE.md)
-- [امنیت](docs/SECURITY.md)
-- [راهنمای نصب](docs/INSTALL.md)
-- [راهنمای استفاده](docs/USAGE.md)
-- [راهنمای عیب‌یابی](docs/TROUBLESHOOTING.md)
+| سند | موضوع |
+| --- | --- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | معماری کامل دو حالت |
+| [docs/INSTALL.md](docs/INSTALL.md) | پیش‌نیازها و نصب |
+| [docs/USAGE.md](docs/USAGE.md) | استفاده روزمره |
+| [docs/SECURITY.md](docs/SECURITY.md) | مدل امنیتی و محدودسازی‌ها |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | عیب‌یابی |
+| [docs/SANAEI-INTEGRATION.md](docs/SANAEI-INTEGRATION.md) | یکپارچه‌سازی با X-UI (Backup/تراکنش/Rollback) |
+| [docs/FIREWALL-AND-CADDY.md](docs/FIREWALL-AND-CADDY.md) | Caddy، ACME، پورت‌ها و فایروال |
+| [docs/RELEASE_PRIVACY_CHECKLIST.md](docs/RELEASE_PRIVACY_CHECKLIST.md) | چک‌لیست حریم خصوصی انتشار عمومی |
 
-## ساخت از سورس
-
-```bash
-# Windows / Linux / macOS (SDK دات‌نت 10):
-dotnet build OfficeBridgeManager.sln
-dotnet test OfficeBridgeManager.sln
-
-# خروجی ویندوز x64 مستقل:
-dotnet publish src/OfficeBridgeManager.App/OfficeBridgeManager.App.csproj \
-  -c Release -r win-x64 --self-contained true -o publish/win-x64
-```
-
-نصب‌کننده: `installer/OfficeBridgeManager.iss` با Inno Setup 6+ (اسکریپت PowerShell کمکی: `scripts/build-installer.ps1`).
-
-## ساختار پروژه
+## توسعه و Build
 
 ```
-OfficeBridgeManager.sln
-src/
-  OfficeBridgeManager.App/             ← رابط WPF (MVVM، فارسی، RTL، Fluent)
-  OfficeBridgeManager.Core/            ← مدل‌ها، قراردادها، تولید کانفیگ Xray، ارکستراتور ۱۸ مرحله‌ای
-  OfficeBridgeManager.Infrastructure/  ← SSH/SFTP، Deploy امن با Rollback، systemd، Task Scheduler، DPAPI، گزارش
-  OfficeBridgeManager.Tests/           ← ۸۶ تست xUnit
-installer/  docs/  scripts/  .github/workflows/
+dotnet restore OfficeBridgeManager.sln
+dotnet build  OfficeBridgeManager.sln -c Release
+dotnet test   OfficeBridgeManager.sln -c Release
+dotnet publish src/OfficeBridgeManager.App/OfficeBridgeManager.App.csproj -c Release -r win-x64 --self-contained true
 ```
 
-## وضعیت زیرساخت مرجع
+معماری کد: `Core` (منطق و مدل) / `Infrastructure` (SSH، استقرار، Windows) / `App` (WPF MVVM).
 
-| پارامتر | مقدار |
-|---|---|
-| VPS | 85.9.106.5 (Debian) — Xray 26.11.9 از x-ui (فقط‌خواندنی) |
-| گواهی TLS | `/root/cert/ip/fullchain.pem` و `privkey.pem` (Symlink پایدار) |
-| پورت Portal / Tunnel | 2443 / 18080 |
-| CRM | 192.168.1.220:800 |
-| Bridge ویندوز | `C:\ProgramData\OfficeBridge\xray.exe` (کپی مستقل از V2RayN) |
+## ارزش‌های عمومی مستندات و تست‌ها
 
-## نقشه راه (نسخه‌های بعدی)
+| مورد | مقدار نمونه |
+| --- | --- |
+| VPS | 203.0.113.10 |
+| سرویس داخلی | 192.168.10.20:8080 (Internal Web Service) |
+| دامنه | office.example.com |
+| گواهی | /etc/ssl/officebridge/fullchain.pem |
 
-مدیریت چند VPS/دفتر/CRM، چند تونل مستقل، دامنه‌ها و Caddy، کنترل دسترسی، مانیتورینگ پیشرفته و اعلان قطع — معماری جاری (سرویس‌های تزریقی و مدل قابل توسعه) برای این افزوده‌ها آماده است.
-
----
-
-ساخته‌شده برای P3D4AM — GNU/Linux امتحان نشده است؛ خروجی رسمی ویندوز x64 است.
+این مقادیر فقط نمونه‌اند؛ نسخه عمومی هیچ مقدار پیش‌فرض شخصی ندارد و همه مقادیر حساس در اولین اجرا از کاربر پرسیده می‌شوند.
 
 </div>

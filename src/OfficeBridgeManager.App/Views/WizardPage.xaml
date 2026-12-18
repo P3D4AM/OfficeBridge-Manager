@@ -39,6 +39,21 @@
                            Visibility="{Binding Message, Converter={StaticResource NonEmptyToVisible}}" />
             </StackPanel>
         </DataTemplate>
+
+        <DataTemplate x:Key="InboundTemplate">
+            <RadioButton GroupName="InboundChoice" Margin="6,4"
+                         Command="{Binding DataContext.ChooseInboundCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                         CommandParameter="{Binding Tag}">
+                <RadioButton.Content>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Body}">
+                            <Run Text="{Binding Tag, Mode=OneWay}" /><Run Text=" — پورت " /><Run Text="{Binding Port, Mode=OneWay}" /><Run Text=" — " /><Run Text="{Binding Protocol, Mode=OneWay}" /><Run Text=" — " /><Run Text="{Binding ClientCount, Mode=OneWay}" /><Run Text=" کاربر" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding Remark}" Style="{StaticResource Text.Secondary}" />
+                    </StackPanel>
+                </RadioButton.Content>
+            </RadioButton>
+        </DataTemplate>
     </Page.Resources>
 
     <Grid>
@@ -68,9 +83,35 @@
             </Grid.RowDefinitions>
 
             <StackPanel Grid.Row="0" Margin="0,0,0,12">
-                <TextBlock Text="ویزارد راه‌اندازی اولیه" Style="{StaticResource Text.Heading}" />
+                <TextBlock Text="ویزارد راه‌اندازی" Style="{StaticResource Text.Heading}" />
                 <TextBlock Style="{StaticResource Text.Secondary}" Margin="0,6,0,0" TextWrapping="Wrap"
-                           Text="برای راه‌اندازی ارتباط دفتر، ۱۸ مرحله به‌ترتیب اجرا می‌شود. اطلاعات VPS را از صفحه تنظیمات تکمیل کنید و سپس شروع کنید." />
+                           Text="حالت راه‌اندازی را انتخاب کنید؛ هر دو مسیر، پشتیبان‌گیری، اعتبارسنجی، تأیید صریح شما و بازگردانی کامل دارند. اطلاعات VPS و دامنه را از صفحه تنظیمات تکمیل کنید." />
+
+                <!-- Mode selector -->
+                <Border Style="{StaticResource Card}" Margin="0,10,0,0" Padding="10,8">
+                    <StackPanel>
+                        <TextBlock Text="حالت اتصال سمت سرور" Style="{StaticResource Text.SubHeading}" />
+                        <StackPanel Margin="0,8,0,0">
+                            <RadioButton GroupName="Mode" IsChecked="{Binding Mode, Converter={StaticResource EnumEqual}, ConverterParameter=DedicatedPortal}" Margin="4">
+                                <RadioButton.Content>
+                                    <TextBlock Style="{StaticResource Text.Body}" Text="Portal اختصاصی (حالت v0.1.0) — ۱۸ مرحله" />
+                                </RadioButton.Content>
+                            </RadioButton>
+                            <RadioButton GroupName="Mode" IsChecked="{Binding Mode, Converter={StaticResource EnumEqual}, ConverterParameter=SanaeiIntegration}" Margin="4">
+                                <RadioButton.Content>
+                                    <TextBlock Style="{StaticResource Text.Body}" Text="یکپارچه‌سازی با Inbound موجود سنایی — ۲۰ مرحله" />
+                                </RadioButton.Content>
+                            </RadioButton>
+                        </StackPanel>
+                        <TextBlock Text="{Binding ModeText}" Style="{StaticResource Text.Secondary}" Margin="4,6,4,0" TextWrapping="Wrap" />
+                        <TextBlock Style="{StaticResource Text.Secondary}" Margin="4,6,4,0" TextWrapping="Wrap"
+                                   Visibility="{Binding IsIntegrationMode, Converter={StaticResource BoolToVisible}}">
+                            <Run Text="دامنه تنظیم‌شده: " />
+                            <Run Text="{Binding Domain, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+
                 <WrapPanel Margin="0,12,0,0">
                     <Button Content="شروع راه‌اندازی" Style="{StaticResource Btn.Primary}"
                             Command="{Binding RunCommand}" Margin="0,0,8,8"
@@ -78,6 +119,8 @@
                     <Button Content="لغو" Style="{StaticResource Btn.Danger}"
                             Command="{Binding CancelCommand}" Margin="0,0,8,8"
                             Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisible}}" />
+                    <Button Content="تنظیمات VPS / دامنه / سرویس داخلی" Style="{StaticResource Btn.Secondary}"
+                            Command="{Binding OpenSettingsCommand}" Margin="0,0,8,8" />
                 </WrapPanel>
                 <ProgressBar Style="{StaticResource Prog.Indeterminate}" Margin="0,8,0,0"
                              Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisible}}" />
@@ -107,6 +150,22 @@
                 </StackPanel>
             </Border>
 
+            <!-- Inbound selection panel -->
+            <Border Grid.Row="1" Style="{StaticResource Card}"
+                    Visibility="{Binding PendingInboundChoices, Converter={StaticResource NullToVisible}}">
+                <StackPanel>
+                    <TextBlock Text="انتخاب Inbound کاربران فعلی"
+                               Style="{StaticResource Text.SubHeading}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Text="این Inboundها روی پنل شما شناسایی شدند. کاربران فعلی از کدام استفاده می‌کنند؟ هیچ کاربر، Credential یا UUID تغییری نمی‌کند — فقط یک قانون مسیریابی به آن اضافه می‌شود." />
+                    <ItemsControl ItemsSource="{Binding PendingInboundChoices}" ItemTemplate="{StaticResource InboundTemplate}" />
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button Content="انصراف از راه‌اندازی" Style="{StaticResource Btn.Danger}"
+                                Command="{Binding CancelInboundChoiceCommand}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Final summary panel -->
             <Border Grid.Row="1" Style="{StaticResource Card}"
                     Visibility="{Binding SummaryText, Converter={StaticResource NonEmptyToVisible}}">
@@ -114,11 +173,11 @@
                     <TextBlock Text="خلاصه نهایی تنظیمات" Style="{StaticResource Text.SubHeading}" Margin="0,0,0,8" />
                     <TextBlock Text="{Binding SummaryText}" Style="{StaticResource Text.Body}" />
                     <TabControl Height="220" Margin="0,8,0,0">
-                        <TabItem Header="کانفیگ Portal (VPS)">
+                        <TabItem Header="کانفیگ سمت سرور">
                             <TextBox Style="{StaticResource Log.Console}"
                                      Text="{Binding SummaryPortalConfig, Mode=OneWay}" />
                         </TabItem>
-                        <TabItem Header="کانفیگ Bridge (ویندوز)">
+                        <TabItem Header="کانفیگ سمت ویندوز / Caddy">
                             <TextBox Style="{StaticResource Log.Console}"
                                      Text="{Binding SummaryBridgeConfig, Mode=OneWay}" />
                         </TabItem>

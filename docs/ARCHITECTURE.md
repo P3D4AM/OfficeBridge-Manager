@@ -7,103 +7,131 @@
 ```
 ┌─────────────────────────────── Windows (دفتر) ────────────────────────────────┐
 │  OfficeBridge Manager (WPF, RTL, Fluent, MVVM)                                │
-│  ├── App: صفحات + ViewModelها + DI (Microsoft.Extensions.DependencyInjection)  │
-│  ├── Core: مدل‌ها، قراردادها، XrayConfigService، DeploymentOrchestrator        │
-│  └── Infrastructure: SshService، VpsDeploymentService، WindowsBridge، DPAPI،…  │
+│  ├── App: صفحات + ViewModelها + DI (Microsoft.Extensions.DependencyInjection)   │
+│  ├── Core: مدل‌ها، قراردادها، منطق ادغام سنایی/Caddy/فایروال، ارکستراتورها      │
+│  └── Infrastructure: SSH، استقرار، پنل سنایی، Caddy، فایروال، DPAPI،…           │
 │         │ SSH/SFTP (SSH.NET + Host Key Pinning)                                │
 └─────────┼───────────────────────────────────────────────────────────────────────┘
           ▼
-┌────────────── VPS ایران (Debian) ─────────────┐
-│ x-ui + Xray 26.11.9  (نمی‌آید در دست‌کاری شود) │
-│ /etc/xray-office/portal.json                  │
-│ systemd: xray-office-portal.service            │
-└───────────────┬───────────────────────────────┘
-                │ VLESS Reverse + TLS (2443)
+┌────────────── VPS کاربر (Debian) ──────────────┐
+│ x-ui + Xray 26.11.9 (فقط‌خواندنی/تراکنشی)        │
+│ Caddy (443 عمومی مسدود، 8443 داخلی Loopback)     │
+│ /etc/xray-office/portal.json (Portal تونل معکوس) │
+│ systemd: xray-office-portal.service              │
+└───────────────┬────────────────────────────────┘
+                │ VLESS Reverse + TLS (پورت عمومی کاربر)
                 ▼
       Windows Bridge (C:\ProgramData\OfficeBridge\xray.exe + office-bridge.json)
-                │  freedom + firewall: فقط TCP → 192.168.1.220:800
+                │  freedom + finalRules: فقط TCP → سرویس داخلی
                 ▼
-                CRM
+                سرویس داخلی (مثال عمومی: 192.168.10.20:8080)
 ```
 
-## جریان ترافیک (VLESS Reverse جدید Xray 26.x)
+## دو حالت اتصال
 
-1. Bridge (ویندوز) با Outbound VLESS Reverse به `85.9.106.5:2443` وصل می‌شود (TLS؛ serverName = IP سرور؛ allowInsecure=false).
-2. در VPS، Inbound عمومی VLESS+TLS (2443) با کلاینتی که `reverse.tag = "reverse-out"` دارد، این اتصال معکوس را در اختیار مخرن مسیریابی قرار می‌دهد.
-3. Inbound `tunnel` روی `127.0.0.1:18080` (فقط TCP) ترافیک ورودی را با قانون مسیریابی به `reverse-out` می‌فرستد.
-4. ترافیک از تونل معکوس به Bridge می‌رسد (به‌صورت Inbound مجازی با tag `reverse-in`).
-5. قانون مسیریابی Bridge، ترافیک را به Outbound `freedom` (tag `reverse-direct`) می‌فرستد که با `redirect` به `192.168.1.220:800` می‌رود و با `firewall` فقط همان IP:پورت TCP را مجاز می‌کند و **بقیه همه block** است.
-6. Outbound پیش‌فرض Bridge نوع `blackhole` است؛ هیچ ترافیکی خارج از مسیر تعریف‌شده خارج نمی‌شود.
+### حالت ۱ — Portal اختصاصی (v0.1.0، کامل حفظ شده)
 
-> ساختار کانفیگ بر اساس مستندات رسمی Xray (VLESS Reverse) و رفتار سورس Xray-core 26.x اعتبارسنجی شده است: فرمت جدید VLESS Outbound مسطح (بدون `vnext`)، Inbound با نام `tunnel` (نام ثبت‌شده برای dokodemo-door)، و `firewall` (نام فعلی قابلیتی که در نسخه‌های جدید `finalRules` نام داشت — همان «رفتار نهایی Rules در Freedom»).
+1. Bridge با Outbound VLESS Reverse به VPS وصل می‌شود (TLS؛ serverName = آدرس سرور؛ allowInsecure=false).
+2. Inbound عمومی VLESS+TLS با کلاینتی که `reverse.tag = "reverse-out"` دارد، اتصال معکوس را ثبت می‌کند.
+3. Inbound `tunnel` روی `127.0.0.1:18080` (فقط TCP) ترافیک را با قانون مسیریابی به `reverse-out` می‌فرستد.
+4. در Bridge، قانون مسیریابی به Outbound `freedom` (tag `reverse-direct`) با `redirect` به سرویس داخلی و **`finalRules` فقط همان IP:پورت TCP** مجاز و بقیه block.
+5. Outbound پیش‌فرض Bridge `blackhole` است.
+
+### حالت ۲ — یکپارچه‌سازی با Inbound موجود سنایی (v0.2.0)
+
+```
+کاربران مجاز V2RayN → Inbound فعلی سنایی (بدون Credential جدید)
+   → Rule دامنه (full:office.example.com)
+   → Outbound office-crm (freedom، redirect به 127.0.0.1:8443، finalRules فقط همان مقصد)
+   → Caddy داخلی HTTPS :8443 (bind 127.0.0.1) → reverse_proxy 127.0.0.1:18080
+   → Portal تونل معکوس → Windows Bridge → سرویس داخلی
+```
+
+جزئیات کامل تشخیص/ادغام/تراکنش/بازگردانی: [SANAEI-INTEGRATION.md](SANAEI-INTEGRATION.md). جزئیات Caddy/ACME/فایروال: [FIREWALL-AND-CADDY.md](FIREWALL-AND-CADDY.md).
+
+> ساختار کانفیگ بر اساس مستندات رسمی Xray اعتبارسنجی شده: فرمت VLESS Outbound مسطح، Inbound با نام `tunnel`، و `finalRules` (قابلیت واقعی Freedom در Xray ≥ 26.5.3 — کلید `firewall` که v0.1.0 استفاده می‌کرد هرگز در Xray-core وجود نداشت و در v0.2.0 اصلاح شد).
 
 ## لایه‌ها
 
 ### Core (بدون وابستگی)
 
-- **Models**: `AppSettings`، `DeploymentModels` (Context/Result/Stage)، `DiagnosticsModels`، `ServiceModels`، `BackupModels`، `ReportModels`.
-- **Abstractions**: `ISshService` (با Host Key Pinning)، `IXrayConfigService`، `IVpsDeploymentService`، `IBridgeDeploymentService`، `IDiagnosticsService`، `IBackupService`، `IReportService`، `ISettingsService`، `ISecretStore`، `IPathProvider`، `ITaskSchedulerService`، `ITcpProbe`، `IDeploymentInteraction`.
+- **Models**: `AppSettings` (+ `IntegrationSettings`)، `DeploymentModels`، `IntegrationStageModels`، `SanaeiModels`، `DiagnosticsModels`، `ServiceModels`، `BackupModels`، `ReportModels`.
+- **Abstractions**: `ISshService`، `IXrayConfigService`، `IVpsDeploymentService`، `IBridgeDeploymentService`، `IDiagnosticsService`، `IBackupService`، `IReportService`، `ISettingsService`، `ISecretStore`، `IPathProvider`، `ITaskSchedulerService`، `ITcpProbe`، `IDeploymentInteraction` (+ تأیید Restart و انتخاب Inbound)، `ISanaeiService`، `ICaddyService`، `IFirewallService`، `IDnsResolver`، `IDomainCheckService`.
 - **Logic**:
-  - `XrayConfigService` — تولید `portal.json`، `office-bridge.json`، unit systemd و XML تسک زمان‌بند؛ تشخیص «فایل متعلق به ما» (`LooksLikeManagedConfig/Unit`).
-  - `SafeCommand` — تنها مرجع ساخت فرمان‌های راه دور؛ همه ورودی‌ها با نقل‌قول یونیکسی ایمن می‌شوند.
-  - `PathPolicy` — فهرست مجاز مسیرهای خواندن/نوشتن روی VPS؛ محافظ صریح از x-ui/IPsec/strongSwan/DFR.
-  - `Validators` — اعتبارسنجی فارسی همه تنظیمات.
-  - `DeploymentOrchestrator` — خط‌لوله ۱۸ مرحله‌ای با پیشرفت، گزارش و بازگردانی.
+  - `XrayConfigService` — تولید کانفیگ‌های دو سمت + اثر انگشت چندسیگنالی مالکیت فایل‌ها.
+  - `SanaeiMerge` — ادغام خالص Outbound/Rule در قالب X-UI (Idempotent، جای‌گذاری صحیح، تشخیص تعارض).
+  - `CaddyfileMerge` — ادغام بلوک مدیریت‌شده در Caddyfile.
+  - `FirewallPlan` — قاعده اختصاصی 443 و طبقه‌بندی Backend.
+  - `SettingsMigrator` — مهاجرت v0.1.0→v0.2.0 (crmHost→targetHost).
+  - `V2RayNRuleExport` — قانون مسیریابی سمت کاربر.
+  - `SafeCommand` — تنها مرجع فرمان‌های راه دور با نقل‌قول یونیکس.
+  - `PathPolicy` — فهرست مجاز مسیرها؛ محافظ صریح از x-ui/IPsec/strongSwan/DFR.
+  - `Validators` (حالت‌آگاه)، `DeploymentOrchestrator` (۱۸ مرحله)، `IntegrationOrchestrator` (۲۰ مرحله).
 
 ### Infrastructure
 
-- `SshService` — SSH.NET + SFTP؛ اثر انگشت SHA256 کلید میزبان؛ ناشناخته = پرسش از کاربر، تغییر‌یافته = قطع اتصال.
-- `VpsDeploymentService` — استقرار امن (stage → validate → atomic mv → enable/restart → تأیید) + Rollback مالکیت‌محور.
-- `WindowsBridgeController` — شناسایی/کپی xray.exe از V2RayN، اعتبارسنجی محلی، مدیریت پردازش (فقط پردازش‌هایی که CommandLine شامل `office-bridge.json` است)، Task Scheduler.
-- `TaskSchedulerService` — ثبت XML تسک (BootTrigger، SYSTEM، RestartOnFailure) با schtasks.
-- `DiagnosticsService` — ۱۷ آزمون با علت و راه‌حل؛ دسته‌بندی علت شکست تونل.
-- `BackupService` / `ReportService` / `SettingsService` / `DpapiSecretStore` / `PathProvider` / `TcpProbe`.
+- `SshService` — SSH.NET + SFTP؛ اثر انگشت SHA256؛ ناشناخته = پرسش، تغییر‌یافته = قطع.
+- `VpsDeploymentService` — استقرار امن Portal + Rollback مالکیت‌محور (بررسی مالکیت **قبل** از توقف سرویس).
+- `SanaeiService` — تشخیص فقط‌خواندنی، پشتیبان SQLite Backup API، به‌روزرسانی تراکنشی، Restart با تأیید، بازگردانی.
+- `CaddyService` — تشخیص/Backup/اعتبارسنجی/Reload/بازگردانی Caddyfile + بازرسی گواهی داخلی.
+- `FirewallService` — تشخیص Backend، قاعده Idempotent در IPv4/IPv6، Persistency با تأیید، Dry Run.
+- `WindowsBridgeController` — کپی xray.exe، اعتبارسنجی با **Timeout واقعی پردازش** (Kill درخت پردازش)، Task Scheduler (نتیجه ثبت بررسی می‌شود)، مدیریت پردازش فقط با CommandLine شامل `office-bridge.json`.
+- `TaskSchedulerService`، `DiagnosticsService`، `BackupService`، `ReportService`، `SettingsService` (+ مهاجرت)، `DpapiSecretStore`، `PathProvider`، `TcpProbe`، `DomainCheckService`.
 - `DependencyInjection` — ثبت همه سرویس‌ها.
 
 ### App (WPF)
 
-- `MainWindow` (FluentWindow و WPF-UI) + سایدبار راست‌چین + ناوبری Frame.
-- صفحات: Dashboard، Wizard (۱۸ مرحله)، Services، Diagnostics، Reports، Backups، Settings.
-- `UiDeploymentInteraction` — تأییدیه‌های ویزارد (اثر انگشت / خلاصه نهایی) با TaskCompletionSource؛ رشته UI هرگز بلاک نمی‌شود.
-- تم دارک/لایت با دو دیکشنری رنگ + `ApplicationThemeManager`.
+- صفحات: Dashboard (۱۳ کارت وضعیت)، Wizard دو مسیره، Services، Diagnostics، Reports، Backups، Settings (+ Export قانون V2RayN).
+- `UiDeploymentInteraction` — تأییدیه‌های ویزارد (اثر انگشت / خلاصه / **انتخاب Inbound**) با TaskCompletionSource؛ رشته UI هرگز بلاک نمی‌شود؛ Restart سرویس‌های زنده با هشدار Modal.
+- تم دارک/لایت + فونت Vazirmatn + RTL.
 
 ## تشخیص خطای راه‌اندازی (Startup Diagnostics)
 
-- **قانون ترتیب**: نصب مدیریت‌کننده‌های خطا (AppDomain.UnhandledException، DispatcherUnhandledException، TaskScheduler.UnobservedTaskException) **اولین کار** در `App.OnStartup` است — قبل از هر چیزی که می‌تواند خطا بدهد.
-- `StartupLog` (Infrastructure) لاگ متنی ساده و بدون وابستگی می‌نویسد: `%LOCALAPPDATA%\OfficeBridgeManager\Logs` (قابل نوشتن برای کاربر، مستقل از مسیر نصب). هر مرحله راه‌اندازی (Culture، Serilog، DI، تنظیمات، تم، MainWindow، ناوبری اول) با زمان‌بندی BEGIN/END ثبت می‌شود و خطاها با نوع، پیام، Stack Trace و کل زنجیره InnerException.
-- خطاهای مرگبار علاوه بر لاگ اصلی، در `crash-*.log` جداگانه هم نوشته می‌شوند و پیام UI مسیر لاگ را نشان می‌دهد — هیچ‌وقت فقط یک پیام مبهم.
-- Serilog قبل از ساخت DI به‌صورت eager تنظیم می‌شود (قبلاً پشت یک Factory لزمی بود که هیچ‌وقت Resolve نمی‌شد و در نتیجه هیچ لاگی نوشته نمی‌شد).
-- مدل تنظیمات در برابر فایل قدیمی/ناقص/نول مقاوم است: `AppSettings.Normalize()` همه مقادیر null را به پیش‌فرض برمی‌گرداند و بارگذاری با حذف اعضای null دوباره تلاش می‌کند تا مقادیر سالم کاربر حفظ شود.
-- **نکته XAML**: آیتم‌های ناوبری نباید `IsSelected="True"` بگیرند — WPF در حین `InitializeComponent` رویداد SelectionChanged را صدا می‌زند و فیلدهای Code-behind هنوز آماده نیستند (علت ریشه‌ای خطای راه‌اندازی نسخه 0.1.0). انتخاب اولیه همیشه برنامه‌ای توسط `NavigateTo` انجام می‌شود.
+- **قانون ترتیب**: مدیریت‌کننده‌های خطا (AppDomain/Dispatcher/TaskScheduler) **اولین کار** در `App.OnStartup` هستند.
+- `StartupLog` در `%LOCALAPPDATA%\OfficeBridgeManager\Logs` هر مرحله (Culture، Serilog، DI، تنظیمات، تم، MainWindow، ناوبری) با BEGIN/END و خطاها با نوع/پیام/Stack/InnerException ثبت می‌کند؛ خرابی مرگبار در `crash-*.log` جداگانه.
+- مدل تنظیمات در برابر فایل قدیمی/ناقص/نول/خراب مقاوم است؛ مقادیر سالم کاربر حفظ می‌شوند.
+- **نکته XAML**: آیتم‌های ناوبری نباید `IsSelected="True"` بگیرند (علت ریشه‌ای NRE راه‌اندازی v0.1.0).
 
-## خط‌لوله استقرار (۱۸ مرحله)
+## خط‌لوله استقرار Portal اختصاصی (۱۸ مرحله)
 
 ```
 شناسایی ویندوز → شناسایی xray.exe (V2RayN) → نسخه/SHA256 → اعتبارسنجی تنظیمات
-→ اتصال SSH → تأیید اثر انگشت → پیش‌نیازهای VPS (Debian/root/systemd/openssl/Xray)
-→ آزادی پورت‌ها (2443/18080) → بازرسی گواهی TLS (خوانایی/انقضا/SAN/تطابق کلید)
-→ دسترسی ویندوز به CRM → UUID (تولید/بازیابی) → تولید کانفیگ دو سمت → خلاصه و تأیید شما
-→ اعتبارسنجی کانفیگ‌ها (xray run -test هر دو سمت) → Backup → نصب Portal
-→ نصب Bridge (کپی باینری + Task Scheduler + اجرا) → تست End-to-End
+→ اتصال SSH → تأیید اثر انگشت → پیش‌نیازهای VPS → آزادی پورت‌ها → بازرسی گواهی TLS
+→ دسترسی ویندوز به سرویس داخلی → UUID (تولید/بازیابی) → تولید کانفیگ دو سمت
+→ خلاصه و تأیید شما → اعتبارسنجی کانفیگ‌ها (xray run -test) → Backup
+→ نصب Portal → نصب Bridge → تست End-to-End
 ```
 
-قواعد بازگردانی:
+## خط‌لوله یکپارچه‌سازی سنایی (۲۰ مرحله)
 
-- شکست قبل از نصب Portal → هیچ نوشتاری انجام نشده است.
-- شکست در نصب Portal → خود سرویس نصب، وضعیت قبلی را بازمی‌گرداند.
-- شکست در نصب Bridge → ارکستراتور Portal را به وضعیت پیش از استقرار بازمی‌گرداند.
-- شکست تست End-to-End → استقرار باقی می‌ماند (کانفیگ‌ها معتبرند؛ علت را صفحه تشخیص مشخص می‌کند) و نتیجه «ناموفق» ثبت می‌شود.
+```
+شناسایی ویندوز → شناسایی Xray مستقل → اعتبارسنجی تنظیمات → اتصال SSH + Host Key
+→ شناسایی سیستم‌عامل VPS → تشخیص سنایی/X-UI و نسخه‌ها → بررسی Inboundها
+→ انتخاب/تأیید Inbound کاربران → آزادی پورت‌های Portal → بازرسی گواهی Portal
+→ دسترسی ویندوز به سرویس داخلی → بررسی DNS → تأیید اشاره دامنه به VPS
+→ پیش‌نمایش X-UI (Merge + xray run -test) → پیش‌نمایش Caddy و فایروال (Dry Run)
+→ Diff و خلاصه عملیات → تأیید صریح کاربر (+ تأیید Restart x-ui)
+→ پشتیبان‌گیری و اعمال تغییرات → نصب Bridge → آزمون End-to-End
+```
 
-## تست‌ها (۱۱۴ مورد)
+قواعد بازگردانی (هر دو مسیر):
 
-- ساختار JSON دو سمت (VLESS مسطح، `tunnel`، گواهی از Symlink، `firewall` فقط CRM، blackhole پیش‌فرض) و **تطابق UUID دو سمت**.
-- ایمنی فرمان‌ها (Quote دقیق علیه حملات الحاق رشته).
-- `PathPolicy` (ردنویتن x-ui/IPsec/strongSwan/DFR، مجاز بودن مسیرهای خود ما).
-- استقرار واقعی `VpsDeploymentService` روی SSH فیک: موفقیت، رد کانفیگ، عدم فعال‌سازی سرویس، **رفتن‌به‌عقب‌ کامل**، عدم دست‌کاری فایل غیر.
-- ارکستراتور: مسیر سعادت، شکست‌های مرحله‌ای مختلف، Summary رد‌شده، شکست SSH، بازنوی (Update) idempotent.
-- تنظیمات/گزارش/پشتیبان round-trip و خروجی‌ها.
-- **مقاومت راه‌اندازی**: تنظیمات غایب/معتبر/ناقص/نول‌دار/خراب/خالی، تم روشن-تاریک-سیستمی، پرچم Wizard/Dashboard، Resolve تنظیمات از DI.
-- **StartupLog**: سرآیند اجرا، BEGIN/END مراحل، ثبت کامل زنجیره خطا (نوع/پیام/Stack/داخلی)، گزارش Crash، Prune، عدم نشت تنظیمات/مقادیر محرمانه.
-- CI: پس از Build و تست، **خود EXE خروجی روی windows-latest واقعاً اجرا می‌شود** (smoke test) و باید ۲۰ ثانیه زنده بماند؛ در صورت مرگ، لاگ‌ها و رخدادهای Event Viewer به‌صورت Artifact ذخیره می‌شود.
+- شکست قبل از نوشتن → هیچ نوشتاری انجام نشده است.
+- شکست در اعمال هر جزء → همان جزء وضعیت قبلی را بازمی‌گرداند (قالب X-UI، Caddyfile، قاعده فایروال، Portal).
+- شکست Bridge پس از اعمال → ارکستراتور Portal را بازمی‌گرداند و قالب X-UI از پشتیبان بازیابی می‌شود.
+- شکست تست End-to-End → استقرار باقی می‌ماند و نتیجه «ناموفق» با علت دسته‌بندی‌شده ثبت می‌شود.
+- هیچ بخش پشتیبان‌نشده به‌صورت خاموش رد نمی‌شود — نسخه پنل ناشناخته/گواهی غیرقابل استفاده/Backend مبهم ⇒ توقف با پیام روشن.
+
+## تست‌ها (۲۰۱ مورد)
+
+- ساختار JSON دو سمت (VLESS مسطح، `tunnel`، **finalRules فقط سرویس داخلی**، blackhole پیش‌فرض، تطابق UUID).
+- **ادغام سنایی**: فیکسچر عمومی کامل (چند Inbound/Outbound/Rule/کاربر) — حفظ بایت‌به‌بایت همه چیز جز افزودنی‌ها؛ Idempotency؛ تعارض تگ/دامنه؛ جای‌گذاری Rule؛ بازگردانی DB؛ رد نسخه ناشناخته؛ رد اعمال بدون تأیید Restart.
+- **Caddy**: ادغام بلوک، حفظ Siteهای دیگر، اعتبارسنجی، Reload، بازگردانی.
+- **فایروال**: قاعده 443 دو خانواده، Idempotency، حفظ قوانین موجود، رد UFW/بدون Persistency، بازگردانی.
+- **مهاجرت تنظیمات** v0.1→v0.2 + پشتیبان `.legacy-v0.1.bak` + Idempotency + **آزمون «پیش‌فرض‌های عمومی»** (نبود هر مقدار شخصی).
+- اصلاحات ممیزی: نتیجه ثبت Task (شکست ⇒ نصب ناموفق + بازگردانی)، ترتیب مالکیت قبل از توقف، اثر انگشت چندسیگنالی، **Timeout واقعی پردازش با Kill درخت** (تست با پردازش واقعی آویزان).
+- ارکستراتورهای دو مسیر: سعادت/شکست‌های مرحله‌ای/رد خلاصه/شکست SSH/بازنوی Idempotent.
+- ایمنی فرمان‌ها، PathPolicy، تنظیمات/گزارش/پشتیبان، مقاومت راه‌اندازی، StartupLog.
+- CI: Build + تست + publish + **اجرای واقعی EXE روی windows-latest** (Startup Smoke) و جمع‌آوری شواهد خرابی.
 
 </div>

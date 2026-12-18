@@ -9,7 +9,9 @@ namespace OfficeBridgeManager.Core.Logic;
 /// <summary>
 /// Generates the proven VLESS Reverse configurations for both sides, exactly
 /// matching Xray 26.x (new flat VLESS outbound layout, "tunnel" inbound,
-/// freedom "firewall" restriction to the CRM destination).
+/// freedom restriction to the internal service destination).
+/// v0.2.0: destination restriction uses "finalRules" — the REAL Xray-core
+/// mechanism (since v26.5.3) — instead of the never-existing "firewall" key.
 /// </summary>
 public sealed class XrayConfigService : IXrayConfigService
 {
@@ -105,7 +107,7 @@ public sealed class XrayConfigService : IXrayConfigService
                     {
                         new JsonObject
                         {
-                            // Always reference the stable symlinks — renewals change the target only.
+                            // Always reference the user's stable symlinks — renewals change the target only.
                             ["certificateFile"] = vps.TlsCertificatePath,
                             ["keyFile"] = vps.TlsPrivateKeyPath,
                         },
@@ -135,8 +137,8 @@ public sealed class XrayConfigService : IXrayConfigService
 
     /// <summary>
     /// Bridge (Windows) — VLESS reverse outbound towards the portal and a
-    /// dedicated freedom outbound whose firewall allows ONLY the CRM
-    /// IP:port over TCP and blocks everything else.
+    /// dedicated freedom outbound whose finalRules allow ONLY the internal
+    /// service IP:port over TCP and block everything else.
     /// </summary>
     public string GenerateBridgeConfig(AppSettings settings, Guid profileUuid)
     {
@@ -188,15 +190,18 @@ public sealed class XrayConfigService : IXrayConfigService
             ["protocol"] = "freedom",
             ["settings"] = new JsonObject
             {
-                ["redirect"] = $"{bridge.CrmHost}:{bridge.CrmPort}",
-                ["firewall"] = new JsonArray
+                ["redirect"] = $"{bridge.TargetHost}:{bridge.TargetPort}",
+                // Xray-core (≥ v26.5.3) evaluates finalRules before its built-in
+                // default deny for tunnel-sourced traffic — the "firewall" key
+                // used by v0.1.0 never existed in Xray-core.
+                ["finalRules"] = new JsonArray
                 {
                     new JsonObject
                     {
                         ["action"] = "allow",
                         ["network"] = "tcp",
-                        ["ip"] = new JsonArray { bridge.CrmHost },
-                        ["port"] = bridge.CrmPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["ip"] = new JsonArray { bridge.TargetHost },
+                        ["port"] = bridge.TargetPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     },
                     new JsonObject
                     {
@@ -338,9 +343,17 @@ public sealed class XrayConfigService : IXrayConfigService
             && unitContent.Contains(WellKnown.RemotePortalConfigPath, StringComparison.Ordinal);
     }
 
-    /// <summary>Only replace a portal.json that carries our exact structure.</summary>
-    public bool LooksLikeManagedConfig(string configContent)
+    /// <summary>
+    /// Only replace a portal.json that OfficeBridge itself generated.
+    /// AUDIT FIX C (v0.2.0): a single "vless + tunnel exists" heuristic let
+    /// a foreign config that merely RESEMBLES ours be overwritten. Ownership is
+    /// now proven by a fingerprint of independent, settings-derived signals —
+    /// an ambiguous, partial or foreign structure never matches.
+    /// </summary>
+    public bool LooksLikeManagedConfig(string configContent, VpsSettings vps)
     {
+        ArgumentNullException.ThrowIfNull(vps);
+
         if (string.IsNullOrWhiteSpace(configContent))
         {
             return false;
@@ -348,23 +361,78 @@ public sealed class XrayConfigService : IXrayConfigService
 
         try
         {
-            var node = JsonNode.Parse(configContent);
-            if (node is not JsonObject root)
+            if (JsonNode.Parse(configContent) is not JsonObject root)
             {
                 return false;
             }
 
-            var inbounds = root["inbounds"]?.AsArray();
-            var hasVless = inbounds?.Any(i =>
-                string.Equals(i?["protocol"]?.GetValue<string>(), "vless", StringComparison.Ordinal)
-                && i?["settings"]?["clients"] is JsonArray) == true;
-            var hasTunnel = inbounds?.Any(i =>
-                string.Equals(i?["protocol"]?.GetValue<string>(), "tunnel", StringComparison.Ordinal)) == true;
+            if (root["inbounds"] is not JsonArray inbounds)
+            {
+                return false;
+            }
 
-            return hasVless == true && hasTunnel == true;
+            // Signal 1+2: our exact public VLESS inbound (tag, listener, port,
+            // client email, reverse registration) — not just "some VLESS".
+            var publicInbound = inbounds.FirstOrDefault(i =>
+                string.Equals(i?["tag"]?.GetValue<string>(), WellKnown.PortalVlessInboundTag, StringComparison.Ordinal));
+            if (publicInbound is null
+                || !string.Equals(publicInbound["protocol"]?.GetValue<string>(), "vless", StringComparison.Ordinal)
+                || !string.Equals(publicInbound["listen"]?.GetValue<string>(), "0.0.0.0", StringComparison.Ordinal)
+                || publicInbound["port"]?.GetValue<int>() != vps.PortalPort
+                || publicInbound["settings"]?["clients"] is not JsonArray clients
+                || clients.Count == 0)
+            {
+                return false;
+            }
+
+            var ourClient = clients.Any(c =>
+                string.Equals(c?["email"]?.GetValue<string>(), WellKnown.DefaultBridgeClientEmail, StringComparison.Ordinal)
+                && c?["reverse"]?["tag"]?.GetValue<string>() is not null);
+            if (!ourClient)
+            {
+                return false;
+            }
+
+            // Signal 3: the user's certificate paths on the public inbound.
+            if (publicInbound["streamSettings"]?["tlsSettings"]?["certificates"] is not JsonArray certs
+                || certs.Count == 0
+                || certs[0]?["certificateFile"]?.GetValue<string>() != vps.TlsCertificatePath
+                || certs[0]?["keyFile"]?.GetValue<string>() != vps.TlsPrivateKeyPath)
+            {
+                return false;
+            }
+
+            // Signal 4: our loopback tunnel inbound with its exact port.
+            var tunnelInbound = inbounds.FirstOrDefault(i =>
+                string.Equals(i?["protocol"]?.GetValue<string>(), "tunnel", StringComparison.Ordinal));
+            if (tunnelInbound is null
+                || !string.Equals(tunnelInbound["tag"]?.GetValue<string>(), WellKnown.PortalTunnelInboundTag, StringComparison.Ordinal)
+                || !string.Equals(tunnelInbound["listen"]?.GetValue<string>(), "127.0.0.1", StringComparison.Ordinal)
+                || tunnelInbound["port"]?.GetValue<int>() != vps.LocalTunnelPort)
+            {
+                return false;
+            }
+
+            // Signal 5: the routing rule feeding the reverse outbound.
+            if (root["routing"]?["rules"] is not JsonArray rules)
+            {
+                return false;
+            }
+
+            var feedsReverse = rules.Any(r =>
+                r?["inboundTag"] is JsonArray tags
+                && tags.Any(t => string.Equals(t?.GetValue<string>(), WellKnown.PortalTunnelInboundTag, StringComparison.Ordinal))
+                && string.Equals(r["outboundTag"]?.GetValue<string>(), WellKnown.ReverseOutTag, StringComparison.Ordinal));
+            if (!feedsReverse)
+            {
+                return false;
+            }
+
+            return true;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {
+            // Unparsable or structurally foreign content is never ours.
             return false;
         }
     }

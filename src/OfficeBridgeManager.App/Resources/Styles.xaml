@@ -10,6 +10,7 @@
     <BooleanToVisibilityConverter x:Key="BoolToVisible" />
     <local:NonEmptyStringToVisibilityConverter x:Key="NonEmptyToVisible" />
     <local:NullToVisibilityConverter x:Key="NullToVisible" />
+    <local:EnumEqualConverter x:Key="EnumEqual" />
 
     <!-- Typography -->
     <Style x:Key="Text.Heading" TargetType="TextBlock">

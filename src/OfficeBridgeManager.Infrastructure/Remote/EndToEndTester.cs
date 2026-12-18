@@ -10,7 +10,7 @@ namespace OfficeBridgeManager.Infrastructure.Remote;
 
 /// <summary>
 /// End-to-end HTTP test executed ON the VPS (curl against the loopback tunnel
-/// port). A 302 redirect from the CRM — with its Cartables location — is the
+/// port). A 302 redirect from the internal service is the
 /// documented success of this deployment. Failures are localized to the
 /// failing chain component.
 /// </summary>
@@ -44,7 +44,7 @@ public sealed partial class EndToEndTester : IEndToEndTester
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             var result = await _ssh.RunCommandAsync(
-                SafeCommand.CurlStatus(WellKnown.EndToEndUrl, WellKnown.EndToEndTimeoutSeconds), ct).ConfigureAwait(false);
+                SafeCommand.CurlStatus($"http://127.0.0.1:{_settings.Current.Vps.LocalTunnelPort}/", WellKnown.EndToEndTimeoutSeconds), ct).ConfigureAwait(false);
             var output = result.Output.Trim();
 
             var match = HttpStatusRegex().Match(output);
@@ -52,15 +52,17 @@ public sealed partial class EndToEndTester : IEndToEndTester
             {
                 var location = match.Groups[2].Value.Trim();
 
-                // Any HTTP answer coming back means the whole chain works.
-                if (code == 302 && location.Contains(WellKnown.EndToEndSuccessLocation, StringComparison.OrdinalIgnoreCase))
+                // Any HTTP answer coming back means the whole chain works;
+                // a 302 is the documented optimum (generic rule — the exact
+                // redirect location depends on the internal service).
+                if (code == 302)
                 {
                     return new EndToEndResult
                     {
                         Success = true,
                         HttpCode = code,
                         RedirectLocation = location,
-                        Detail = $"پاسخ {code} با مقصد {location} — دقیقاً مطابق رفتار مورد انتظار CRM.",
+                        Detail = $"پاسخ {code} با مقصد {location} — دقیقاً مطابق رفتار مورد انتظار سرویس داخلی.",
                     };
                 }
 
@@ -71,7 +73,7 @@ public sealed partial class EndToEndTester : IEndToEndTester
                         Success = true,
                         HttpCode = code,
                         RedirectLocation = location,
-                        Detail = $"پاسخ HTTP {code} از CRM دریافت شد (زنجیره تونل کار می‌کند).",
+                        Detail = $"پاسخ HTTP {code} از سرویس داخلی دریافت شد (زنجیره تونل کار می‌کند).",
                     };
                 }
             }
@@ -149,11 +151,11 @@ public sealed partial class EndToEndTester : IEndToEndTester
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
-                await crm.ConnectAsync(s.Bridge.CrmHost, s.Bridge.CrmPort, timeoutCts.Token).ConfigureAwait(false);
+                await crm.ConnectAsync(s.Bridge.TargetHost, s.Bridge.TargetPort, timeoutCts.Token).ConfigureAwait(false);
             }
             catch (Exception)
             {
-                return TunnelFailureComponent.CrmConnectivity;
+                return TunnelFailureComponent.InternalServiceConnectivity;
             }
         }
 
@@ -168,7 +170,7 @@ public sealed partial class EndToEndTester : IEndToEndTester
         TunnelFailureComponent.ReverseHandshake => "بخش‌های مورد بررسی: Reverse Handshake برقرار نشد — Bridge به VPS متصل نشده یا tunnel معکوس ساخته نشده است.",
         TunnelFailureComponent.Routing => "بخش‌های مورد بررسی: مسیریابی ترافیک 18080 به reverse درست نیست.",
         TunnelFailureComponent.Firewall => "بخش‌های مورد بررسی: قوانین فایروال Xray دسترسی به CRM را نمی‌پذیرند.",
-        TunnelFailureComponent.CrmConnectivity => "بخش‌های مورد بررسی: Bridge به CRM در شبکه دفتر دسترسی ندارد.",
+        TunnelFailureComponent.InternalServiceConnectivity => "بخش‌های مورد بررسی: Bridge به CRM در شبکه دفتر دسترسی ندارد.",
         _ => "بخش‌های مورد بررسی: نامشخص — صفحه تشخیص را اجرا کنید.",
     };
 

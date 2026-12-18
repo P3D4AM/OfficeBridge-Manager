@@ -6,7 +6,9 @@ namespace OfficeBridgeManager.Core.Logic;
 
 /// <summary>
 /// Persian (fa) validation of every user-editable setting. The UI blocks
-/// deployments while any error is present.
+/// deployments while any error is present. Validation is mode-aware:
+/// the dedicated portal needs its own TLS material, the Sanaei integration
+/// needs a domain and a selected inbound.
 /// </summary>
 public static partial class Validators
 {
@@ -15,6 +17,12 @@ public static partial class Validators
 
     [GeneratedRegex(@"^[A-Za-z]:\\.*$")]
     private static partial Regex WindowsAbsoluteRegex();
+
+    [GeneratedRegex(@"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$")]
+    private static partial Regex HostNameRegex();
+
+    [GeneratedRegex(@"^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$")]
+    private static partial Regex DomainRegex();
 
     /// <summary>Returns user-facing error messages; empty when everything is valid.</summary>
     public static IReadOnlyList<string> ValidateSettings(AppSettings settings)
@@ -45,39 +53,55 @@ public static partial class Validators
             errors.Add("در حالت احراز هویت با کلید، مسیر فایل کلید خصوصی الزامی است.");
         }
 
-        if (!IsValidPort(vps.PortalPort))
-        {
-            errors.Add("پورت عمومی Portal باید بین ۱ تا ۶۵۵۳۵ باشد.");
-        }
-
-        if (!IsValidPort(vps.LocalTunnelPort))
-        {
-            errors.Add("پورت لوکال Tunnel باید بین ۱ تا ۶۵۵۳۵ باشد.");
-        }
-
-        if (vps.PortalPort == vps.LocalTunnelPort)
-        {
-            errors.Add("پورت Portal و پورت Tunnel لوکال نباید برابر باشند.");
-        }
-
         if (!IsValidUnixAbsolutePath(vps.XrayBinaryPath))
         {
             errors.Add("مسیر باینری Xray روی VPS باید یک مسیر مطلق یونیکس باشد.");
         }
 
-        if (!IsValidUnixAbsolutePath(vps.TlsCertificatePath) || !IsValidUnixAbsolutePath(vps.TlsPrivateKeyPath))
+        if (settings.Integration.Mode == IntegrationMode.DedicatedPortal)
         {
-            errors.Add("مسیرهای گواهی TLS و کلید خصوصی باید مسیرهای مطلق یونیکس باشند.");
+            if (!IsValidPort(vps.PortalPort))
+            {
+                errors.Add("پورت عمومی Portal باید بین ۱ تا ۶۵۵۳۵ باشد.");
+            }
+
+            if (!IsValidPort(vps.LocalTunnelPort))
+            {
+                errors.Add("پورت لوکال Tunnel باید بین ۱ تا ۶۵۵۳۵ باشد.");
+            }
+
+            if (vps.PortalPort == vps.LocalTunnelPort)
+            {
+                errors.Add("پورت Portal و پورت Tunnel لوکال نباید برابر باشند.");
+            }
+
+            if (!IsValidUnixAbsolutePath(vps.TlsCertificatePath) || !IsValidUnixAbsolutePath(vps.TlsPrivateKeyPath))
+            {
+                errors.Add("مسیرهای گواهی TLS و کلید خصوصی Portal باید مسیرهای مطلق یونیکس باشند.");
+            }
         }
 
-        if (!IsValidHost(bridge.CrmHost) || !IPAddress.TryParse(bridge.CrmHost, out _))
+        if (settings.Integration.Mode == IntegrationMode.SanaeiIntegration)
         {
-            errors.Add("IP سرور CRM باید یک آدرس IP معتبر باشد.");
+            if (!IsValidDomain(settings.Integration.Domain))
+            {
+                errors.Add("دامنه عمومی معتبر لازم است (مثال مستندات: office.example.com).");
+            }
+
+            if (string.IsNullOrWhiteSpace(settings.Integration.SelectedInboundTag))
+            {
+                errors.Add("Inbound سنایی که کاربران فعلی استفاده می‌کنند باید انتخاب شود.");
+            }
         }
 
-        if (!IsValidPort(bridge.CrmPort))
+        if (!IsValidHost(bridge.TargetHost) || !IPAddress.TryParse(bridge.TargetHost, out _))
         {
-            errors.Add("پورت CRM باید بین ۱ تا ۶۵۵۳۵ باشد.");
+            errors.Add("IP سرویس داخلی باید یک آدرس IP معتبر باشد.");
+        }
+
+        if (!IsValidPort(bridge.TargetPort))
+        {
+            errors.Add("پورت سرویس داخلی باید بین ۱ تا ۶۵۵۳۵ باشد.");
         }
 
         if (string.IsNullOrWhiteSpace(bridge.V2RayNXrayPath) || !WindowsAbsoluteRegex().IsMatch(bridge.V2RayNXrayPath))
@@ -90,6 +114,16 @@ public static partial class Validators
 
     public static bool IsValidPort(int port) => port is > 0 and <= 65535;
 
+    /// <summary>Valid public domain (not an IP, not a bare TLD, RFC-friendly shape).</summary>
+    public static bool IsValidDomain(string? domain)
+    {
+        return !string.IsNullOrWhiteSpace(domain)
+            && domain.Length <= 253
+            && !domain.Contains("://", StringComparison.Ordinal)
+            && DomainRegex().IsMatch(domain.Trim())
+            && !IPAddress.TryParse(domain, out _);
+    }
+
     public static bool IsValidHost(string host)
     {
         if (string.IsNullOrWhiteSpace(host) || host.Length > 253)
@@ -99,9 +133,6 @@ public static partial class Validators
 
         return IPAddress.TryParse(host, out _) || HostNameRegex().IsMatch(host);
     }
-
-    [GeneratedRegex(@"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")]
-    private static partial Regex HostNameRegex();
 
     public static bool IsValidUnixAbsolutePath(string path)
     {

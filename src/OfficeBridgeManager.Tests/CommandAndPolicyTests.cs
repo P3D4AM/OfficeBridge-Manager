@@ -53,7 +53,12 @@ public sealed class SafeCommandTests
 
 public sealed class PathPolicyTests
 {
-    private readonly VpsSettings _settings = new();
+    private readonly VpsSettings _settings = new()
+    {
+        Host = "203.0.113.10",
+        TlsCertificatePath = "/etc/ssl/officebridge/fullchain.pem",
+        TlsPrivateKeyPath = "/etc/ssl/officebridge/privkey.pem",
+    };
 
     [Fact]
     public void WritingXuiConfig_IsAlwaysDenied()
@@ -122,11 +127,72 @@ public sealed class PathPolicyTests
 
 public sealed class ValidatorsTests
 {
-    private readonly AppSettings _settings = new();
+    private readonly AppSettings _settings = new()
+    {
+        Vps =
+        {
+            Host = "203.0.113.10",
+            TlsCertificatePath = "/etc/ssl/officebridge/fullchain.pem",
+            TlsPrivateKeyPath = "/etc/ssl/officebridge/privkey.pem",
+        },
+        Bridge =
+        {
+            TargetHost = "192.168.10.20",
+            TargetPort = 8080,
+        },
+    };
 
     [Fact]
-    public void DefaultSettings_AreValid()
+    public void DefaultSettings_CarryNoPrivateValues_AreInvalidUntilWizardInput()
     {
+        // Privacy mandate: a fresh install has NO host / internal service /
+        // TLS paths, so validation forces the wizard to collect them.
+        var fresh = new AppSettings();
+        fresh.Normalize();
+        Assert.Equal(string.Empty, fresh.Vps.Host);
+        Assert.Equal(string.Empty, fresh.Bridge.TargetHost);
+        Assert.Equal(0, fresh.Bridge.TargetPort);
+        Assert.NotEmpty(Validators.ValidateSettings(fresh));
+    }
+
+    [Fact]
+    public void ValidFixtureSettings_PassValidation()
+    {
+        Assert.Empty(Validators.ValidateSettings(_settings));
+    }
+
+    [Theory]
+    [InlineData("office.example.com", true)]   // documentation sample
+    [InlineData("internal.example.com", true)]
+    [InlineData("not a domain", false)]
+    [InlineData("192.168.10.20", false)]        // an IP is not a domain
+    [InlineData("https://office.example.com", false)]
+    public void DomainValidation_Works(string domain, bool expected)
+    {
+        Assert.Equal(expected, Validators.IsValidDomain(domain));
+    }
+
+    [Fact]
+    public void SanaeiMode_RequiresDomainAndSelectedInbound()
+    {
+        _settings.Integration.Mode = IntegrationMode.SanaeiIntegration;
+        var missing = Validators.ValidateSettings(_settings);
+        Assert.Contains(missing, m => m.Contains("دامنه"));
+        Assert.Contains(missing, m => m.Contains("Inbound"));
+
+        _settings.Integration.Domain = "office.example.com";
+        _settings.Integration.SelectedInboundTag = "in-443-tcp";
+        Assert.Empty(Validators.ValidateSettings(_settings));
+    }
+
+    [Fact]
+    public void SanaeiMode_DoesNotRequirePortalTlsPaths()
+    {
+        _settings.Vps.TlsCertificatePath = string.Empty;
+        _settings.Vps.TlsPrivateKeyPath = string.Empty;
+        _settings.Integration.Mode = IntegrationMode.SanaeiIntegration;
+        _settings.Integration.Domain = "office.example.com";
+        _settings.Integration.SelectedInboundTag = "in-443-tcp";
         Assert.Empty(Validators.ValidateSettings(_settings));
     }
 
@@ -140,15 +206,15 @@ public sealed class ValidatorsTests
     [Fact]
     public void EqualPortalAndTunnelPorts_AreRejected()
     {
-        _settings.Vps.PortalPort = 2443;
-        _settings.Vps.LocalTunnelPort = 2443;
+        _settings.Vps.PortalPort = 2053;
+        _settings.Vps.LocalTunnelPort = 2053;
         Assert.NotEmpty(Validators.ValidateSettings(_settings));
     }
 
     [Fact]
     public void NonIpCrmHost_IsRejected()
     {
-        _settings.Bridge.CrmHost = "crm.example.com";
+        _settings.Bridge.TargetHost = "internal.example.com";
         Assert.NotEmpty(Validators.ValidateSettings(_settings));
     }
 

@@ -38,7 +38,7 @@ public sealed class SettingsServiceTests : IDisposable
         var settings = _service.Current;
         settings.Vps.Host = "10.20.30.40";
         settings.Vps.PortalPort = 3443;
-        settings.Bridge.CrmPort = 8080;
+        settings.Bridge.TargetPort = 8080;
         settings.AcceptedHostFingerprintSha256 = "fp-value";
 
         await _service.SaveAsync(settings, CancellationToken.None);
@@ -46,7 +46,7 @@ public sealed class SettingsServiceTests : IDisposable
         var reloaded = new SettingsService(_paths);
         Assert.Equal("10.20.30.40", reloaded.Current.Vps.Host);
         Assert.Equal(3443, reloaded.Current.Vps.PortalPort);
-        Assert.Equal(8080, reloaded.Current.Bridge.CrmPort);
+        Assert.Equal(8080, reloaded.Current.Bridge.TargetPort);
         Assert.Equal("fp-value", reloaded.Current.AcceptedHostFingerprintSha256);
     }
 
@@ -71,7 +71,7 @@ public sealed class SettingsServiceTests : IDisposable
         File.WriteAllText(_paths.SettingsFilePath, "{ not json at all");
 
         var service = new SettingsService(_paths);
-        Assert.Equal(WellKnown.DefaultVpsHost, service.Current.Vps.Host);
+        Assert.Equal(string.Empty, service.Current.Vps.Host);
     }
 }
 

@@ -65,6 +65,9 @@ public static class PathPolicy
             || path == settings.XrayBinaryPath
             || path == settings.TlsCertificatePath
             || path == settings.TlsPrivateKeyPath
+            || path == settings.CaddyfilePath
+            || path == WellKnown.SanaeiDbPath
+            || path == WellKnown.SanaeiGeneratedConfigPath
             || path == "/etc/os-release"
             || path == "/etc/debian_version"
             || path == WellKnown.ProtectedXuiConfig;
@@ -86,6 +89,21 @@ public static class PathPolicy
 
         // Own log directory (created / appended by our service).
         if (IsUnderDir(path, WellKnown.RemoteLogDir))
+        {
+            return true;
+        }
+
+        // v0.2.0: remote backup directory (Sanaei DB backups, apply scripts,
+        // Caddyfile backups, firewall rule dumps) — all OfficeBridge-owned.
+        if (IsUnderDir(path, WellKnown.RemoteBackupDir))
+        {
+            return true;
+        }
+
+        // The Caddyfile itself + its staged variants (".obm-new" / ".obm-restore").
+        var caddyfile = settings.CaddyfilePath;
+        if (string.Equals(path, caddyfile, StringComparison.Ordinal)
+            || path.StartsWith(caddyfile + ".obm-", StringComparison.Ordinal))
         {
             return true;
         }

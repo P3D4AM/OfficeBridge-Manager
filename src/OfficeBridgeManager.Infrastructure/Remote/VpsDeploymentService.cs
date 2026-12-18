@@ -113,7 +113,7 @@ public sealed class VpsDeploymentService : IVpsDeploymentService
             if (!ctx.RestoreMode)
             {
                 var existingConfig = await _ssh.ReadTextFileAsync(configPath, ct).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(existingConfig) && !_configs.LooksLikeManagedConfig(existingConfig))
+                if (!string.IsNullOrWhiteSpace(existingConfig) && !_configs.LooksLikeManagedConfig(existingConfig, ctx.Settings.Vps))
                 {
                     throw new InvalidOperationException(
                         "فایل portal.json موجود ساختار OfficeBridge را ندارد؛ برای امنیت، جایگزینی متوقف شد.");
@@ -360,6 +360,18 @@ public sealed class VpsDeploymentService : IVpsDeploymentService
 
     public async Task UninstallPortalAsync(CancellationToken ct)
     {
+        // AUDIT FIX B (v0.2.0): ownership is verified BEFORE any service is
+        // stopped. A foreign unit that merely shares our service name must
+        // never be disabled — and a refusal is reported, not swallowed.
+        var unit = await _ssh.ReadTextFileAsync(WellKnown.RemotePortalUnitPath, ct).ConfigureAwait(false);
+        if (unit is not null && !_configs.LooksLikeManagedUnit(unit))
+        {
+            Log.Warning("Refusing to uninstall: unit {Unit} is not owned by OfficeBridge", WellKnown.RemotePortalUnitPath);
+            throw new InvalidOperationException(
+                "سرویس موجود با نام xray-office-portal متعلق به OfficeBridge نیست؛ حذف آن متوقف شد. فایل سرویس توسط برنامه دیگری مدیریت می‌شود.");
+        }
+
+        // Verified ours (or absent): now disable+stop, then remove our files.
         await TryRunAsync(SafeCommand.SystemctlAction(WellKnown.PortalServiceName, "disable --now"), ct).ConfigureAwait(false);
         await RemoveOursAsync(WellKnown.RemotePortalConfigPath, isUnit: false, ct).ConfigureAwait(false);
         await RemoveOursAsync(WellKnown.RemotePortalUnitPath, isUnit: true, ct).ConfigureAwait(false);
@@ -381,7 +393,7 @@ public sealed class VpsDeploymentService : IVpsDeploymentService
 
         var ours = isUnit
             ? _configs.LooksLikeManagedUnit(content)
-            : _configs.LooksLikeManagedConfig(content);
+            : _configs.LooksLikeManagedConfig(content, _settings.Current.Vps);
         if (ours)
         {
             await TryRunAsync(SafeCommand.RemoveFile(path), ct).ConfigureAwait(false);
@@ -477,7 +489,7 @@ public sealed class VpsDeploymentService : IVpsDeploymentService
             var tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             foreach (var token in tokens)
             {
-                // Local address looks like *:2443, 0.0.0.0:2443, [::]:18080, 127.0.0.1:18080.
+                // Local address looks like *:443, 0.0.0.0:443, [::]:18080, 127.0.0.1:18080.
                 if (!token.Contains(':', StringComparison.Ordinal))
                 {
                     continue;

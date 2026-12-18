@@ -138,7 +138,7 @@ public sealed class VpsDeploymentServiceTests : IDisposable
     [Fact]
     public async Task PortAvailability_ForeignListener_BlocksDeployment()
     {
-        _ssh.SsOutput = "LISTEN 0 128 0.0.0.0:2443 0.0.0.0:* users:((\"nginx\",pid=1,fd=6))";
+        _ssh.SsOutput = "LISTEN 0 128 0.0.0.0:443 0.0.0.0:* users:((\"nginx\",pid=1,fd=6))";
 
         var report = await _vps.CheckPortAvailabilityAsync(CancellationToken.None);
 
@@ -150,7 +150,7 @@ public sealed class VpsDeploymentServiceTests : IDisposable
     public async Task PortAvailability_OurOwnRunningPortal_AllowsRedeploy()
     {
         _ssh.SsOutput = """
-            LISTEN 0 128 0.0.0.0:2443 0.0.0.0:* users:(("xray",pid=999,fd=6))
+            LISTEN 0 128 0.0.0.0:443 0.0.0.0:* users:(("xray",pid=999,fd=6))
             LISTEN 0 128 127.0.0.1:18080 0.0.0.0:* users:(("xray",pid=999,fd=7))
             """;
 

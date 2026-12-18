@@ -40,6 +40,14 @@ public static class DependencyInjection
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
         services.AddSingleton<DeploymentOrchestrator>();
 
+        // v0.2.0 — Sanaei / X-UI integration, Caddy, firewall, DNS.
+        services.AddSingleton<ISanaeiService, SanaeiService>();
+        services.AddSingleton<ICaddyService, CaddyService>();
+        services.AddSingleton<IFirewallService, FirewallService>();
+        services.AddSingleton<IDnsResolver, SystemDnsResolver>();
+        services.AddSingleton<IDomainCheckService, DomainCheckService>();
+        services.AddSingleton<IntegrationOrchestrator>();
+
         // The static Serilog logger is configured eagerly by the host
         // (App.OnStartup) BEFORE this container is built. Expose it for any
         // consumer that wants injected logging. It used to be hidden behind a

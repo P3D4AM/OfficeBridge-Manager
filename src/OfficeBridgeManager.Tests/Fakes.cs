@@ -20,11 +20,57 @@ public sealed class FakeSshService : ISshService
     public bool Connected;
     public bool XrayTestSucceeds = true;
     public string SsOutput = string.Empty;
-    public string CurlOutput = "302|http://127.0.0.1/Cartables/Cartables/HomePage";
+    public string CurlOutput = "302|http://internal-service.example/";
     public bool CertMatches = true;
     public string CertEndDate = "notAfter=Dec 31 23:59:59 2027 GMT";
     public bool ServiceActive = true;
     public bool RefuseConnection;
+
+    // ---- Sanaei / X-UI panel simulation ----
+    /// <summary>settings table of the fake panel database.</summary>
+    public readonly Dictionary<string, string> SanaeiSettings = new(StringComparer.Ordinal)
+    {
+        ["xrayTemplateConfig"] = SanaeiFixture.DefaultTemplate,
+    };
+
+    /// <summary>Snapshots created through ".backup" (path → settings copy).</summary>
+    public readonly Dictionary<string, Dictionary<string, string>> SanaeiBackups = new(StringComparer.Ordinal);
+
+    /// <summary>inbound rows of the fake panel, as sqlite3 -json returns them.</summary>
+    public string SanaeiInboundJson = SanaeiFixture.DefaultInboundRows;
+
+    public string PanelVersion = "3.12.0";
+
+    /// <summary>When false, the panel "forgets" to regenerate its runtime config (failure simulation).</summary>
+    public bool SanaeiRegeneratesConfig = true;
+
+    public bool Sqlite3Present = true;
+
+    // ---- Caddy simulation ----
+    public string CaddyVersionOutput = "v2.10.2";
+
+    public string CaddyUnitOutput =
+        "# /etc/systemd/system/caddy.service\nExecStart=/usr/bin/caddy run --adapter caddyfile --config /etc/caddy/Caddyfile";
+
+    public bool CaddyValidateSucceeds = true;
+
+    public bool CaddyReloadSucceeds = true;
+
+    public string CaddyCertEndDate = "notAfter=Jun 30 23:59:59 2027 GMT";
+
+    // ---- firewall simulation ----
+    public readonly HashSet<string> Ipv4Rules = new(StringComparer.Ordinal);
+
+    public readonly HashSet<string> Ipv6Rules = new(StringComparer.Ordinal);
+
+    public bool NetfilterSaveSucceeds = true;
+
+    public string PersistedV4Rules = string.Empty;
+
+    public string PersistedV6Rules = string.Empty;
+
+    /// <summary>Raw output of the backend probe (default: iptables + netfilter-persistent only).</summary>
+    public string FirewallProbeOutput = "UFW_ABSENT\nFIREWALLD_ABSENT\nNFT_ABSENT\n";
 
 #pragma warning disable CS0067 // The fake exposes the event for API completeness.
     public event HostKeyConfirmationHandler? HostKeyConfirmationRequired;
@@ -36,7 +82,7 @@ public sealed class FakeSshService : ISshService
 
     public bool IsConnected => Connected && !RefuseConnection;
 
-    public string? ConnectedHost => IsConnected ? "85.9.106.5" : null;
+    public string? ConnectedHost => IsConnected ? "203.0.113.10" : null;
 
     public Task ConnectAsync(SshConnectOptions options, CancellationToken ct)
     {
@@ -89,6 +135,123 @@ public sealed class FakeSshService : ISshService
     {
         var ok = new RemoteCommandResult(0, string.Empty, string.Empty);
 
+        // ---- firewall simulation ----
+        if (command.StartsWith("iptables ", StringComparison.Ordinal)
+            || command.StartsWith("ip6tables ", StringComparison.Ordinal))
+        {
+            return InterpretIptables(command);
+        }
+
+        if (command.StartsWith("iptables-save", StringComparison.Ordinal)
+            || command.StartsWith("ip6tables-save", StringComparison.Ordinal))
+        {
+            var ipv6 = command.StartsWith("ip6tables", StringComparison.Ordinal);
+            var rules = ipv6 ? Ipv6Rules : Ipv4Rules;
+            var text = string.Join("\n", rules.Select(r => $"-A INPUT {r}")) + "\n";
+            return new RemoteCommandResult(0, text, string.Empty);
+        }
+
+        if (command.StartsWith("netfilter-persistent save", StringComparison.Ordinal))
+        {
+            if (!NetfilterSaveSucceeds)
+            {
+                return new RemoteCommandResult(1, "save failed", "error");
+            }
+
+            PersistedV4Rules = string.Join("\n", Ipv4Rules.Select(r => "-A INPUT " + r));
+            PersistedV6Rules = string.Join("\n", Ipv6Rules.Select(r => "-A INPUT " + r));
+            return new RemoteCommandResult(0, "saved rules.v4/rules.v6", string.Empty);
+        }
+
+        if (command.Contains("command -v ufw", StringComparison.Ordinal)
+            || command.Contains("command -v firewall-cmd", StringComparison.Ordinal)
+            || command.Contains("command -v nft", StringComparison.Ordinal)
+            || command.Contains("command -v netfilter-persistent", StringComparison.Ordinal)
+            || command.Contains("command -v iptables", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, FirewallProbeOutput, string.Empty);
+        }
+
+        if (command.StartsWith("cat /etc/iptables/rules.v4", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, PersistedV4Rules, string.Empty);
+        }
+
+        if (command.StartsWith("cat /etc/iptables/rules.v6", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, PersistedV6Rules, string.Empty);
+        }
+
+        // ---- Caddy simulation ----
+        if (command.StartsWith("caddy version", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, CaddyVersionOutput, string.Empty);
+        }
+
+        if (command.StartsWith("systemctl cat caddy", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, CaddyUnitOutput, string.Empty);
+        }
+
+        if (command.StartsWith("caddy validate", StringComparison.Ordinal))
+        {
+            return CaddyValidateSucceeds
+                ? new RemoteCommandResult(0, "Valid configuration", string.Empty)
+                : new RemoteCommandResult(1, "syntax error in Caddyfile", "validate failed");
+        }
+
+        if (command.StartsWith("caddy reload", StringComparison.Ordinal))
+        {
+            return CaddyReloadSucceeds
+                ? new RemoteCommandResult(0, "reloaded", string.Empty)
+                : new RemoteCommandResult(1, "reload failed", "admin api unreachable");
+        }
+
+        if (command.Contains("openssl s_client", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, CaddyCertEndDate, string.Empty);
+        }
+
+        if (command.StartsWith("cp -f ", StringComparison.Ordinal))
+        {
+            var from = ExtractSingleQuoted(command, 2);
+            var to = ExtractSingleQuoted(command, from.Length + 9);
+            if (RemoteFiles.TryGetValue(from, out var content))
+            {
+                RemoteFiles[to] = content;
+            }
+
+            return ok;
+        }
+
+        if (command.StartsWith("ls -1 ", StringComparison.Ordinal))
+        {
+            var dir = ExtractSingleQuoted(command, 2);
+            var files = RemoteFiles.Keys
+                .Where(k => k.StartsWith(dir + "/", StringComparison.Ordinal))
+                .OrderBy(k => k, StringComparer.Ordinal)
+                .Select(k => k[(dir.Length + 1)..])
+                .ToList();
+            return new RemoteCommandResult(0, files.LastOrDefault() ?? string.Empty, string.Empty);
+        }
+
+        // ---- Sanaei / X-UI simulation ----
+        if (command.StartsWith("x-ui version", StringComparison.Ordinal)
+            || command.Contains("/usr/local/x-ui/x-ui version", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, PanelVersion, string.Empty);
+        }
+
+        if (command.StartsWith("dpkg-query", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, PanelVersion, string.Empty);
+        }
+
+        if (command.StartsWith("sqlite3", StringComparison.Ordinal))
+        {
+            return InterpretSqlite(command);
+        }
+
         if (command.StartsWith("mkdir -p ", StringComparison.Ordinal)
             || command.StartsWith("systemctl daemon-reload", StringComparison.Ordinal)
             || command.StartsWith("systemctl enable ", StringComparison.Ordinal)
@@ -130,7 +293,9 @@ public sealed class FakeSshService : ISshService
         if (command.StartsWith("test -e ", StringComparison.Ordinal))
         {
             var path = ExtractSingleQuoted(command, 2);
-            if (RemoteFiles.ContainsKey(path) || path == "/usr/local/x-ui/bin/xray-linux-amd64")
+            if (RemoteFiles.ContainsKey(path)
+                || path == "/usr/local/x-ui/bin/xray-linux-amd64"
+                || path == "/usr/local/x-ui/x-ui")
             {
                 return new RemoteCommandResult(0, "EXISTS", string.Empty);
             }
@@ -243,6 +408,145 @@ public sealed class FakeSshService : ISshService
         }
 
         return new RemoteCommandResult(127, "unknown command: " + command, string.Empty);
+    }
+
+    private RemoteCommandResult InterpretSqlite(string rawCommand)
+    {
+        // Normalize the shell quote escaping (SafeCommand.Quote escapes
+        // embedded single quotes as '\'') so the SQL parses uniformly.
+        var command = rawCommand.Replace("'\\''", "'");
+        var firstQuote = command.IndexOf('\'', StringComparison.Ordinal);
+        var secondQuote = command.IndexOf('\'', firstQuote + 1);
+        var db = command[(firstQuote + 1)..secondQuote];
+        // The dot-command argument is wrapped in DOUBLE quotes by SafeCommand.
+        var rest = command[(secondQuote + 1)..].Trim().Trim('"');
+
+        if (rest.StartsWith(".backup", StringComparison.Ordinal))
+        {
+            var dest = ExtractSingleQuoted(rest, 1);
+            SanaeiBackups[dest] = new Dictionary<string, string>(SanaeiSettings, StringComparer.Ordinal);
+            return new RemoteCommandResult(0, string.Empty, string.Empty);
+        }
+
+        if (rest.StartsWith(".read", StringComparison.Ordinal))
+        {
+            var scriptPath = ExtractSingleQuoted(rest, 1);
+            if (!RemoteFiles.TryGetValue(scriptPath, out var script))
+            {
+                return new RemoteCommandResult(1, string.Empty, "script not found");
+            }
+
+            ApplySqlScript(script);
+            return new RemoteCommandResult(0, string.Empty, string.Empty);
+        }
+
+        // The SQL argument is one shell-quoted span; strip its outer quotes so
+        // embedded quotes (key='xrayTemplateConfig') survive the parsing.
+        var sql = rest.Length > 1 && rest[0] == '\'' && rest[^1] == '\''
+            ? rest[1..^1]
+            : rest;
+        var json = command.Contains(" -json ", StringComparison.Ordinal);
+
+        if (sql.Contains("FROM sqlite_master", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, "1", string.Empty);
+        }
+
+        if (sql.Contains("COUNT(*) FROM settings", StringComparison.Ordinal))
+        {
+            // COUNT WHERE key='xrayTemplateConfig'
+            var key = ExtractSingleQuoted(sql, sql.IndexOf("key=", StringComparison.Ordinal));
+            var count = SanaeiSettings.ContainsKey(key) ? 1 : 0;
+            return new RemoteCommandResult(0, count.ToString(), string.Empty);
+        }
+
+        if (sql.StartsWith("SELECT value FROM settings", StringComparison.Ordinal))
+        {
+            var key = ExtractSingleQuoted(sql, sql.IndexOf("key=", StringComparison.Ordinal));
+            var value = SanaeiBackups.TryGetValue(db, out var backup) && backup.TryGetValue(key, out var backedUp)
+                ? backedUp
+                : SanaeiSettings.TryGetValue(key, out var current) ? current : null;
+            if (value is null)
+            {
+                return new RemoteCommandResult(0, json ? "[]" : string.Empty, string.Empty);
+            }
+
+            return new RemoteCommandResult(
+                0, json ? "[{\"value\":" + JsonSerializer.Serialize(value) + "}]" : value, string.Empty);
+        }
+
+        if (sql.StartsWith("SELECT id, tag, port", StringComparison.Ordinal))
+        {
+            var rows = SanaeiBackups.ContainsKey(db) ? "[]" : SanaeiInboundJson;
+            return new RemoteCommandResult(0, rows, string.Empty);
+        }
+
+        return new RemoteCommandResult(1, string.Empty, "unknown sqlite query");
+    }
+
+    /// <summary>Applies the UPDATE statements of an apply script to the fake settings table.</summary>
+    private void ApplySqlScript(string script)
+    {
+        // The template JSON is multi-line, so statement parsing must span
+        // lines (the real sqlite3 reads the whole script just fine).
+        var matches = System.Text.RegularExpressions.Regex.Matches(
+            script,
+            @"UPDATE settings SET value='(.*)' WHERE key='([^']+)'",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        foreach (var match in matches.Cast<System.Text.RegularExpressions.Match>())
+        {
+            var value = match.Groups[1].Value.Replace("''", "'", StringComparison.Ordinal);
+            var key = match.Groups[2].Value;
+            SanaeiSettings[key] = value;
+
+            // The panel regenerates its runtime config from the new template.
+            if (SanaeiRegeneratesConfig && string.Equals(key, "xrayTemplateConfig", StringComparison.Ordinal))
+            {
+                RemoteFiles["/usr/local/x-ui/bin/config.json"] = value;
+            }
+        }
+    }
+
+    private RemoteCommandResult InterpretIptables(string command)
+    {
+        var ipv6 = command.StartsWith("ip6tables", StringComparison.Ordinal);
+        var rules = ipv6 ? Ipv6Rules : Ipv4Rules;
+        var chainIndex = command.IndexOf("'INPUT'", StringComparison.Ordinal);
+        var afterChain = chainIndex + "'INPUT'".Length + 1;
+        // Drop the trailing redirection (2>/dev/null etc.) — the rule spec
+        // must compare equal against what -I stored.
+        var spec = System.Text.RegularExpressions.Regex.Replace(
+            command[afterChain..].Trim(),
+            @"\s2>/[^\s]*$",
+            string.Empty);
+
+        if (command.Contains(" -C ", StringComparison.Ordinal))
+        {
+            return rules.Contains(spec)
+                ? new RemoteCommandResult(0, string.Empty, string.Empty)
+                : new RemoteCommandResult(1, string.Empty, "rule does not exist");
+        }
+
+        if (command.Contains(" -I ", StringComparison.Ordinal))
+        {
+            var parts = spec.Split(' ', 2); // strip the position token
+            rules.Add(parts.Length > 1 ? parts[1] : spec);
+            return new RemoteCommandResult(0, string.Empty, string.Empty);
+        }
+
+        if (command.Contains(" -D ", StringComparison.Ordinal))
+        {
+            rules.Remove(spec);
+            return new RemoteCommandResult(0, string.Empty, string.Empty);
+        }
+
+        if (command.Contains(" -S ", StringComparison.Ordinal))
+        {
+            return new RemoteCommandResult(0, string.Join("\n", rules), string.Empty);
+        }
+
+        return new RemoteCommandResult(1, string.Empty, "unsupported iptables op");
     }
 
     private static string ExtractSingleQuoted(string command, int start)
@@ -386,7 +690,7 @@ public sealed class FakeBridgeDeploymentService : IBridgeDeploymentService
 public sealed class FakeCertificateInspector : ICertificateInspector
 {
     public CertificateReport Report { get; set; } = new(
-        true, true, DateTime.UtcNow.AddDays(90), 90, true, true, "CN=85.9.106.5", "Let's Encrypt", "OK");
+        true, true, DateTime.UtcNow.AddDays(90), 90, true, true, "CN=203.0.113.10", "Let's Encrypt", "OK");
 
     public Task<CertificateReport> InspectAsync(CancellationToken ct) => Task.FromResult(Report);
 }
@@ -397,7 +701,7 @@ public sealed class FakeEndToEndTester : IEndToEndTester
     {
         Success = true,
         HttpCode = 302,
-        RedirectLocation = "/Cartables/Cartables/HomePage",
+        RedirectLocation = "/internal-service/",
         Detail = "پاسخ 302 — موفق.",
     };
 
@@ -432,6 +736,42 @@ public sealed class RecordingInteraction : IDeploymentInteraction
     {
         SummaryRequests++;
         return Task.FromResult(ApproveSummary);
+    }
+
+    public bool ApproveServiceRestart { get; set; } = true;
+
+    public List<string> RestartConfirmations { get; } = new();
+
+    public Task<bool> ConfirmServiceRestartAsync(string serviceName, string impact, CancellationToken ct)
+    {
+        RestartConfirmations.Add(serviceName);
+        return Task.FromResult(ApproveServiceRestart);
+    }
+
+    public List<string> InboundSelectionRequests { get; } = new();
+
+    /// <summary>When true, the simulated user aborts the inbound selection.</summary>
+    public bool InboundChoiceAborts { get; set; }
+
+    /// <summary>Picks the first enabled VLESS inbound (or keeps a valid current tag).</summary>
+    public Task<string?> SelectInboundAsync(IReadOnlyList<SanaeiInboundInfo> inbounds, string? currentTag, CancellationToken ct)
+    {
+        InboundSelectionRequests.Add("requested");
+        if (InboundChoiceAborts)
+        {
+            return Task.FromResult<string?>(null);
+        }
+
+        var currentValid = inbounds.FirstOrDefault(i =>
+            string.Equals(i.Tag, currentTag, StringComparison.Ordinal) && i.Enable);
+        if (currentValid is not null)
+        {
+            return Task.FromResult<string?>(currentValid.Tag);
+        }
+
+        var firstVless = inbounds.FirstOrDefault(i =>
+            i.Enable && string.Equals(i.Protocol, "vless", StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult<string?>(firstVless?.Tag);
     }
 }
 
@@ -470,6 +810,16 @@ public sealed class TestHarness : IDisposable
         Directory.CreateDirectory(Root);
         Paths = new TestPathProvider(Root);
         Settings = new SettingsService(Paths);
+
+        // Product defaults are intentionally EMPTY (privacy); the harness
+        // supplies the generic documentation samples as its fixture values.
+        var fixture = Settings.Current;
+        fixture.Vps.Host = "203.0.113.10";
+        fixture.Vps.PortalPort = 443;
+        fixture.Vps.TlsCertificatePath = "/etc/ssl/officebridge/fullchain.pem";
+        fixture.Vps.TlsPrivateKeyPath = "/etc/ssl/officebridge/privkey.pem";
+        fixture.Bridge.TargetHost = "192.168.10.20";
+        fixture.Bridge.TargetPort = 8080;
         Secrets.SaveSecretAsync("ssh-password", "test", CancellationToken.None).GetAwaiter().GetResult();
         Configs = new XrayConfigService(Paths);
         Vps = new VpsDeploymentService(Ssh, Configs, Settings, Paths);
@@ -478,6 +828,96 @@ public sealed class TestHarness : IDisposable
         Reports = new ReportService(Paths);
         Orchestrator = new DeploymentOrchestrator(
             System, Ssh, Vps, Bridge, Configs, Certificates, Backups, E2E, Interaction, Reports, Settings, Secrets, Paths, TcpProbe);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Best effort.
+        }
+    }
+}
+
+public sealed class FakeDnsResolver : IDnsResolver
+{
+    public IReadOnlyList<System.Net.IPAddress> Addresses { get; set; } =
+        new[] { System.Net.IPAddress.Parse("203.0.113.10") };
+
+    public Task<IReadOnlyList<System.Net.IPAddress>> ResolveAsync(string host, CancellationToken ct)
+        => Task.FromResult(Addresses);
+}
+
+public sealed class FakeDomainCheckService : IDomainCheckService
+{
+    public DomainCheckReport Report { get; set; } = new(
+        true,
+        new[] { System.Net.IPAddress.Parse("203.0.113.10") },
+        PointsAtVps: true,
+        "رکوردهای دامنه: 203.0.113.10 — به VPS فعلی اشاره می‌کند.");
+
+    public Task<DomainCheckReport> CheckAsync(CancellationToken ct) => Task.FromResult(Report);
+}
+
+/// <summary>Composes everything the integration pipeline needs against fakes.</summary>
+public sealed class IntegrationTestHarness : IDisposable
+{
+    public readonly string Root;
+    public readonly FakeSshService Ssh = new() { Connected = true };
+    public readonly FakeSystemProbe System = new();
+    public readonly FakeBridgeDeploymentService Bridge;
+    public readonly FakeCertificateInspector Certificates = new();
+    public readonly FakeEndToEndTester E2E = new();
+    public readonly FakeTcpProbe TcpProbe = new();
+    public readonly RecordingInteraction Interaction = new();
+    public readonly InMemorySecretStore Secrets = new();
+    public readonly TestPathProvider Paths;
+    public readonly SettingsService Settings;
+    public readonly XrayConfigService Configs;
+    public readonly VpsDeploymentService Vps;
+    public readonly BackupService Backups;
+    public readonly ReportService Reports;
+    public readonly SanaeiService Sanaei;
+    public readonly CaddyService Caddy;
+    public readonly FirewallService Firewall;
+    public readonly FakeDomainCheckService DomainCheck = new();
+    public readonly IntegrationOrchestrator Orchestrator;
+
+    public IntegrationTestHarness()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "obm-itest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Root);
+        Paths = new TestPathProvider(Root);
+        Settings = new SettingsService(Paths);
+
+        var s = Settings.Current;
+        s.Vps.Host = "203.0.113.10";
+        s.Vps.TlsCertificatePath = "/etc/ssl/officebridge/fullchain.pem";
+        s.Vps.TlsPrivateKeyPath = "/etc/ssl/officebridge/privkey.pem";
+        s.Bridge.TargetHost = "192.168.10.20";
+        s.Bridge.TargetPort = 8080;
+        s.Integration.Mode = IntegrationMode.SanaeiIntegration;
+        s.Integration.Domain = "office.example.com";
+        s.Integration.SelectedInboundTag = "in-443-tcp";
+
+        Secrets.SaveSecretAsync("ssh-password", "test", CancellationToken.None).GetAwaiter().GetResult();
+        Configs = new XrayConfigService(Paths);
+        Vps = new VpsDeploymentService(Ssh, Configs, Settings, Paths);
+        Bridge = new FakeBridgeDeploymentService(Paths);
+        Backups = new BackupService(Paths, Ssh, Vps, Bridge, Settings, Configs);
+        Reports = new ReportService(Paths);
+        Sanaei = new SanaeiService(Ssh, Settings, Paths);
+        Caddy = new CaddyService(Ssh, Settings);
+        Firewall = new FirewallService(Ssh, Settings);
+
+        Orchestrator = new IntegrationOrchestrator(
+            System, Ssh, Vps, Bridge, Configs, Certificates, Backups, E2E,
+            Interaction, Reports, Settings, Secrets, Paths, TcpProbe,
+            Sanaei, Caddy, Firewall, DomainCheck);
     }
 
     public void Dispose()
