@@ -54,7 +54,7 @@ Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; F
 
 [UninstallRun]
 ; Stop ONLY the OfficeBridge xray processes (never v2rayN's own xray).
-Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""Get-CimInstance Win32_Process -Filter """"Name='xray.exe'"""" | Where-Object { $_.CommandLine -like '*office-bridge.json*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"""; Flags: runhidden; RunOnceId: "StopBridge"
+Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""Get-CimInstance Win32_Process -Filter """"Name='xray.exe'"""" | Where-Object {{ $_.CommandLine -like '*office-bridge.json*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"""; Flags: runhidden; RunOnceId: "StopBridge"
 
 [UninstallDelete]
 ; Remove scheduled task on uninstall (bridge binary/config in ProgramData stay by default).
