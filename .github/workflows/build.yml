@@ -40,10 +40,11 @@ jobs:
           name: OfficeBridgeManager-win-x64
           path: publish/win-x64
 
-  # Real Windows execution check: the published EXE must start and stay alive.
+  # Real Windows execution check: the published EXE must start and stay alive
+  # across startup scenarios (no settings / valid / null sections / null scalars /
+  # corrupt file; Wizard and Dashboard paths; dark and light theme).
   # On failure the .NET Runtime event-log entries (with the full stack trace)
-  # and any startup logs are collected as artifacts — this is how the startup
-  # NRE of v0.1.0 was diagnosed.
+  # and the startup logs are collected as artifacts.
   startup-smoke:
     needs: build-test
     runs-on: windows-latest
@@ -54,33 +55,70 @@ jobs:
           name: OfficeBridgeManager-win-x64
           path: publish/win-x64
 
-      - name: Start the app and verify it stays alive
+      - name: Run startup scenarios with the real EXE
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $exe = Join-Path $env:GITHUB_WORKSPACE "publish/win-x64/OfficeBridgeManager.exe"
-          Write-Host "Starting $exe ..."
-          try {
-            $p = Start-Process -FilePath $exe -PassThru -ErrorAction Stop
-          } catch {
-            Write-Host "Plain start failed: $($_.Exception.Message) — retrying with RunAs"
-            $p = Start-Process -FilePath $exe -PassThru -Verb RunAs -ErrorAction Stop
-          }
-          Start-Sleep -Seconds 20
-          if ($p.HasExited) {
-            Write-Host "::error::OfficeBridgeManager.exe exited early with code $($p.ExitCode)"
-            exit 1
-          }
-          Write-Host "OK: app alive after 20s (PID $($p.Id))"
-          Stop-Process -Id $p.Id -Force
+          $dataDir = "C:\ProgramData\OfficeBridge"
+          $evidence = Join-Path $env:GITHUB_WORKSPACE "smoke-evidence"
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
 
-      - name: Collect startup logs and crash evidence
+          $scenarios = @(
+            @{ Name = "1-wizard-clean-no-settings";   Settings = $null },
+            @{ Name = "2-dashboard-valid-light";      Settings = '{ "vps": { "host": "203.0.113.9", "sshPort": 2222 }, "bridge": { "crmHost": "10.0.0.55" }, "theme": "Light", "initialSetupCompleted": true, "profileUuid": "01234567-89ab-cdef-0123-456789abcdef" }' },
+            @{ Name = "3-dashboard-null-sections";    Settings = '{ "vps": null, "bridge": null, "initialSetupCompleted": true }' },
+            @{ Name = "4-wizard-null-scalars";        Settings = '{ "theme": null, "profileUuid": null, "initialSetupCompleted": null, "acceptedHostFingerprintSha256": "fp-keep" }' },
+            @{ Name = "5-wizard-corrupt-settings";    Settings = '{ not json at all' },
+            @{ Name = "6-dashboard-empty-object";     Settings = '{ }' }
+          )
+
+          $failed = $false
+          foreach ($s in $scenarios) {
+            # Fresh machine state per scenario.
+            if (Test-Path $dataDir) { Remove-Item $dataDir -Recurse -Force -ErrorAction SilentlyContinue }
+            $la = Join-Path $env:LOCALAPPDATA "OfficeBridgeManager\Logs"
+            if (Test-Path $la) { Remove-Item $la -Recurse -Force -ErrorAction SilentlyContinue }
+            if ($s.Settings -ne $null) {
+              New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+              Set-Content -Path (Join-Path $dataDir "settings.json") -Value $s.Settings -Encoding UTF8
+            }
+
+            Write-Host "=== Scenario $($s.Name) ==="
+            $p = Start-Process -FilePath $exe -PassThru
+            Start-Sleep -Seconds 15
+            if ($p.HasExited) {
+              Write-Host "::error::App exited early (code $($p.ExitCode)) in scenario $($s.Name)"
+              $failed = $true
+            } else {
+              $startupLog = Get-ChildItem $la -Filter "startup-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+              $content = if ($startupLog) { Get-Content $startupLog.FullName -Raw } else { "(no startup log)" }
+              if ($content -notmatch "STARTUP COMPLETE") {
+                Write-Host "::error::Scenario $($s.Name): app alive but STARTUP COMPLETE marker missing"
+                Write-Host $content
+                $failed = $true
+              } elseif ($content -match "\[FATAL\]") {
+                Write-Host "::error::Scenario $($s.Name): startup log contains FATAL entries"
+                Write-Host $content
+                $failed = $true
+              } else {
+                Write-Host "OK: $($s.Name) — alive after 15s, startup completed"
+                Write-Host $content
+              }
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            }
+
+            if (Test-Path $la) { Copy-Item "$la\*" $evidence -Force -ErrorAction SilentlyContinue }
+            Get-ChildItem $evidence -Filter "startup-*.log" | Sort-Object LastWriteTime | Select-Object -Last 1 |
+              Rename-Item -NewName ("smoke-" + $s.Name + ".log") -ErrorAction SilentlyContinue
+          }
+          if ($failed) { exit 1 }
+
+      - name: Collect crash evidence from event log
         if: always()
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path smoke-evidence | Out-Null
-          $la = Join-Path $env:LOCALAPPDATA "OfficeBridgeManager\Logs"
-          Write-Host "Looking for app logs under $la"
-          if (Test-Path $la) { Copy-Item "$la\*" smoke-evidence/ -Force -ErrorAction SilentlyContinue }
           Get-WinEvent -FilterHashtable @{LogName='Application'} -MaxEvents 300 -ErrorAction SilentlyContinue |
             Where-Object { $_.ProviderName -in @('.NET Runtime','Application Error','.NET Runtime Optimization Service','Windows Error Reporting') } |
             Select-Object TimeCreated, ProviderName, Id, Message |
@@ -88,9 +126,8 @@ jobs:
           Write-Host "---------------- smoke-evidence ----------------"
           Get-ChildItem smoke-evidence | ForEach-Object {
             Write-Host "=== $($_.Name) ==="
-            Get-Content $_.FullName -ErrorAction SilentlyContinue | Select-Object -First 150 | ForEach-Object { Write-Host $_ }
+            Get-Content $_.FullName -ErrorAction SilentlyContinue | Select-Object -First 120 | ForEach-Object { Write-Host $_ }
           }
-          Copy-Item smoke-evidence/eventlog.txt smoke-evidence/eventlog-applog.txt -Force -ErrorAction SilentlyContinue
 
       - name: Upload smoke evidence
         if: always()

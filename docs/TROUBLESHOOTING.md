@@ -23,6 +23,18 @@
 | V2RayN خودش قطع/سنگین شده | مربوط به OfficeBridge نیست | برنامه هرگز پردازش xray که config آن `office-bridge.json` نیست را متوقف نمی‌کند |
 | UAC/دسترسی رد می‌شود | اجرای بدون Administrator | برنامه را با Run as administrator اجرا کنید (نیاز ذاتی به Task Scheduler و ProgramData) |
 | رمز SSH «همیشه غلط» | ذخیره نشدن رمز جدید | در تنظیمات رمز را دوباره وارد و ذخیره کنید؛ DPAPI به کاربر/ماشین وابسته است |
+| برنامه موقع باز شدن با خطا بسته می‌شود | خطای راه‌اندازی (مثلاً NullReferenceException) | فایل لاگ روز را در `%LOCALAPPDATA%\OfficeBridgeManager\Logs` باز کنید؛ مرحله وقوع، نوع خطا، پیام و Stack Trace کامل ثبت شده است (همچنین `crash-*.log`) |
+| برنامه بدون فایل تنظیمات اجرا نمی‌شود | settings.json ناقص/نول/خراب | از v0.1.1 فایل‌های ناقص، دارای `null` و خراب به‌صورت امن بازتولید می‌شوند (مقادیر سالم حفظ می‌شود)؛ اگر باز هم مشکل بود لاگ بفرستید |
+
+## عیب‌یابی خطای راه‌اندازی (Startup Crash)
+
+از نسخه 0.1.1 همه خطاهای Startup در فایل جداگانه ثبت می‌شوند — مستقل از مسیر نصب و قابل نوشتن توسط کاربر:
+
+- `%LOCALAPPDATA%\OfficeBridgeManager\Logs\startup-<زمان>.log` — سرآیند محیط، مرحله‌به‌مرحله راه‌اندازی، خطاها با نوع/پیام/Stack Trace/خطاهای داخلی.
+- `%LOCALAPPDATA%\OfficeBridgeManager\Logs\crash-<زمان>.log` — گزارش جداگانه خطاهای مرگبار (AppDomain / OnStartup).
+- `%LOCALAPPDATA%\OfficeBridgeManager\Logs\app-<تاریخ>.log` — لاگ عمومی برنامه (Serilog).
+
+پیام خطای رابط کاربری هم مسیر این پوشه را نشان می‌دهد. هیچ رمز یا مقدار محرمانه‌ای در این لاگ‌ها نوشته نمی‌شود.
 
 ## خروجی End-to-End مورد انتظار
 
@@ -38,7 +50,9 @@ Location: /Cartables/Cartables/HomePage
 
 | فایل | محتوا |
 |---|---|
-| `C:\ProgramData\OfficeBridge\logs\app-*.log` | لاگ برنامه (Serilog) |
+| `%LOCALAPPDATA%\OfficeBridgeManager\Logs\startup-*.log` | لاگ مرحله‌به‌مرحله راه‌اندازی + خطاها (از v0.1.1) |
+| `%LOCALAPPDATA%\OfficeBridgeManager\Logs\crash-*.log` | گزارش خطاهای مرگبار (از v0.1.1) |
+| `%LOCALAPPDATA%\OfficeBridgeManager\Logs\app-*.log` | لاگ عمومی برنامه (Serilog — از v0.1.1 واقعاً نوشته می‌شود) |
 | `C:\ProgramData\OfficeBridge\logs\error.log` | خطای Xray ویندوز |
 | `C:\ProgramData\OfficeBridge\reports\*.json` | گزارش عملیات‌ها (قابل خروجی TXT/JSON) |
 | `C:\ProgramData\OfficeBridge\backups\` | نسخه‌های پشتیبان + `backups.json` |
