@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using OfficeBridgeManager.App.Services;
@@ -22,36 +23,107 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // The safety net must be installed before ANYTHING can fail — this is
+        // deliberately the first statement. Every later step (DI build, settings
+        // load, theme, window creation) is observable in the startup log even
+        // when the process dies, including the exact stage, exception type,
+        // message and stack trace.
+        StartupDiagnostics.Install();
+        StartupLog.StartRun(typeof(App).Assembly.GetName().Version?.ToString() ?? "unknown");
+
         base.OnStartup(e);
 
-        var faCulture = CultureInfo.GetCultureInfo("fa-IR");
-        CultureInfo.DefaultThreadCurrentCulture = faCulture;
-        CultureInfo.DefaultThreadCurrentUICulture = faCulture;
+        try
+        {
+            StartupLog.RunStage("Culture initialization", () =>
+            {
+                var faCulture = CultureInfo.GetCultureInfo("fa-IR");
+                CultureInfo.DefaultThreadCurrentCulture = faCulture;
+                CultureInfo.DefaultThreadCurrentUICulture = faCulture;
+            });
 
-        _services = BuildContainer();
+            // Serilog is configured eagerly (it used to live behind a lazy DI
+            // factory that nothing resolved, which made every Log.* call a
+            // silent no-op and produced no log files at all).
+            StartupLog.RunStage("Serilog bootstrap", () =>
+            {
+                Log.Logger = new LoggerConfiguration()
+                    .MinimumLevel.Information()
+                    .WriteTo.File(
+                        Path.Combine(StartupLog.LogsDirectory, "app-.log"),
+                        rollingInterval: RollingInterval.Day,
+                        retainedFileCountLimit: 14)
+                    .CreateLogger();
+            });
 
-        var settings = _services.GetRequiredService<ISettingsService>().Current;
-        ApplyTheme(settings.Theme, applyLibraryTheme: true);
+            var services = StartupLog.RunStage("DI container build", BuildContainer);
+            _services = services;
 
-        // Host-key confirmations raised inside the SSH stack during a
-        // deployment are surfaced by the wizard through this interaction.
-        var ssh = _services.GetRequiredService<ISshService>();
-        var interaction = _services.GetRequiredService<UiDeploymentInteraction>();
-        ssh.HostKeyConfirmationRequired += (info, ct) => interaction.ConfirmHostKeyAsync(info, ct);
+            var settings = StartupLog.RunStage("Settings load", () =>
+            {
+                var current = services.GetRequiredService<ISettingsService>().Current;
+                services.GetRequiredService<IPathProvider>().EnsureDirectories();
+                return current;
+            });
 
-        DispatcherUnhandledException += OnDispatcherUnhandledException;
+            StartupLog.RunStage("Theme apply", () => ApplyTheme(settings.Theme, applyLibraryTheme: true));
 
-        var mainWindow = new MainWindow(_services);
-        MainWindow = mainWindow;
-        mainWindow.Show();
+            // Host-key confirmations raised inside the SSH stack during a
+            // deployment are surfaced by the wizard through this interaction.
+            StartupLog.RunStage("SSH interaction wiring", () =>
+            {
+                var ssh = services.GetRequiredService<ISshService>();
+                var interaction = services.GetRequiredService<UiDeploymentInteraction>();
+                ssh.HostKeyConfirmationRequired += (info, ct) => interaction.ConfirmHostKeyAsync(info, ct);
+            });
+
+            var window = StartupLog.RunStage("MainWindow creation", () => new MainWindow(services));
+            MainWindow = window;
+
+            StartupLog.RunStage("Show MainWindow", () => window.Show());
+
+            StartupLog.Info("STARTUP COMPLETE — MainWindow shown; initial page: "
+                + (settings.InitialSetupCompleted ? "Dashboard" : "Wizard"));
+        }
+        catch (Exception exception)
+        {
+            HandleFatalStartupFailure(exception);
+        }
+    }
+
+    private void HandleFatalStartupFailure(Exception exception)
+    {
+        // RunStage already logged the failing stage; record the crash again as
+        // a standalone report and give the user the concrete log location.
+        StartupLog.WriteCrashReport(exception, source: "App.OnStartup");
+        Log.Fatal(exception, "Startup failed");
+
+        MessageBox.Show(
+            "برنامه در راه‌اندازی با خطا متوقف شد:" + Environment.NewLine
+            + exception.GetType().Name + " — " + exception.Message + Environment.NewLine + Environment.NewLine
+            + "شرح کامل خطا (مرحله وقوع، Stack Trace و خطاهای داخلی) در مسیر زیر ثبت شده است:" + Environment.NewLine
+            + StartupLog.LogsDirectory,
+            WellKnown.ProductName,
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
+
+        Environment.Exit(101);
     }
 
     internal static void ApplyTheme(ThemePreference preference, bool applyLibraryTheme)
     {
         var dictionaries = Current.Resources.MergedDictionaries;
+
+        // Remove ONLY our own theme dictionaries. The WPF-UI library dictionary
+        // (pack://application:,,,/Wpf.Ui;component/Resources/Theme/Dark.xaml)
+        // also contains "Theme" in its source — removing it breaks every
+        // WPF-UI color token and makes the library's own theme switch a no-op.
         for (var i = dictionaries.Count - 1; i >= 0; i--)
         {
-            if (dictionaries[i].Source?.OriginalString.Contains("Theme", StringComparison.OrdinalIgnoreCase) ?? false)
+            var source = dictionaries[i].Source?.OriginalString;
+            if (source is not null
+                && (source.EndsWith("ThemeDark.xaml", StringComparison.OrdinalIgnoreCase)
+                    || source.EndsWith("ThemeLight.xaml", StringComparison.OrdinalIgnoreCase)))
             {
                 dictionaries.RemoveAt(i);
             }
@@ -99,17 +171,5 @@ public partial class App : Application
         services.AddSingleton(sp => new Views.SettingsPage(sp.GetRequiredService<SettingsViewModel>()));
 
         return services.BuildServiceProvider();
-    }
-
-    private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
-    {
-        Log.Error(e.Exception, "Unhandled UI exception");
-        MessageBox.Show(
-            "خطای غیرمنتظره‌ای رخ داد:" + Environment.NewLine + e.Exception.Message
-            + Environment.NewLine + "جزئیات در فایل لاگ ثبت شد.",
-            WellKnown.ProductName,
-            MessageBoxButton.OK,
-            MessageBoxImage.Error);
-        e.Handled = true;
     }
 }

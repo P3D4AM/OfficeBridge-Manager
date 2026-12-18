@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using OfficeBridgeManager.App.ViewModels;
 using OfficeBridgeManager.App.Views;
 using OfficeBridgeManager.Core.Models;
+using OfficeBridgeManager.Infrastructure.Storage;
 
 namespace OfficeBridgeManager.App;
 
@@ -16,8 +17,12 @@ public partial class MainWindow
     public MainWindow(IServiceProvider services)
     {
         _services = services;
-        InitializeComponent();
 
+        // Page factories MUST be created before InitializeComponent: the
+        // sidebar can raise SelectionChanged while the XAML is being parsed
+        // (any selected item), and the handler navigates through this
+        // dictionary. With IsSelected removed from the XAML this no longer
+        // happens, but the initialization order stays defensive.
         _pageFactories = new Dictionary<string, Func<Page>>
         {
             ["Dashboard"] = () => services.GetRequiredService<DashboardPage>(),
@@ -29,11 +34,14 @@ public partial class MainWindow
             ["Settings"] = () => services.GetRequiredService<SettingsPage>(),
         };
 
+        StartupLog.RunStage("MainWindow XAML parse", InitializeComponent);
+
         Services.UiNavigator.NavigateRequested += key => Dispatcher.BeginInvoke(() => NavigateTo(key));
 
         // First-run users land on the wizard; everyone else on the dashboard.
         var settings = services.GetRequiredService<Core.Abstractions.ISettingsService>().Current;
-        NavigateTo(settings.InitialSetupCompleted ? "Dashboard" : "Wizard");
+        var initialPage = settings.InitialSetupCompleted ? "Dashboard" : "Wizard";
+        StartupLog.RunStage("Navigate first page (" + initialPage + ")", () => NavigateTo(initialPage));
     }
 
     private void OnNavSelectionChanged(object sender, SelectionChangedEventArgs e)

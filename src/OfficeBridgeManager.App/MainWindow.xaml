@@ -45,12 +45,16 @@
                 </StackPanel>
 
                 <!-- Navigation -->
+                <!-- No item declares IsSelected="True": WPF would raise
+                     SelectionChanged during InitializeComponent, before the
+                     code-behind fields are ready (this was the v0.1.0 startup
+                     NRE). Selection is applied programmatically by NavigateTo. -->
                 <ListBox x:Name="NavList"
                           Background="Transparent"
                           BorderThickness="0"
                           ItemContainerStyle="{StaticResource Nav.ListItem}"
                           SelectionChanged="OnNavSelectionChanged">
-                    <ListBoxItem Tag="Dashboard" Content="داشبورد" IsSelected="True" />
+                    <ListBoxItem Tag="Dashboard" Content="داشبورد" />
                     <ListBoxItem Tag="Wizard" Content="راه‌اندازی اولیه" />
                     <ListBoxItem Tag="Services" Content="سرویس‌ها" />
                     <ListBoxItem Tag="Diagnostics" Content="تشخیص و عیب‌یابی" />

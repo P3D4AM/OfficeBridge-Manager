@@ -40,21 +40,12 @@ public static class DependencyInjection
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
         services.AddSingleton<DeploymentOrchestrator>();
 
-        // Path-dependent bits (log file) are configured once the provider resolves.
-        services.AddSingleton(_ =>
-        {
-            var paths = new PathProvider(programDataRootOverride);
-            paths.EnsureDirectories();
-            Log.Logger = new LoggerConfiguration()
-                .MinimumLevel.Information()
-                .WriteTo.File(
-                    Path.Combine(paths.LogsDir, "app-.log"),
-                    rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: 14,
-                    shared: true)
-                .CreateLogger();
-            return Log.Logger;
-        });
+        // The static Serilog logger is configured eagerly by the host
+        // (App.OnStartup) BEFORE this container is built. Expose it for any
+        // consumer that wants injected logging. It used to be hidden behind a
+        // lazy factory that nothing ever resolved — which left Log.Logger as
+        // the silent logger and produced no log files at all.
+        services.AddSingleton(_ => Log.Logger);
 
         return services;
     }
